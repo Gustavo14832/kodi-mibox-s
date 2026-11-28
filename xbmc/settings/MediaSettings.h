@@ -36,7 +36,14 @@ typedef enum {
 class CMediaSettings : public ISettingCallback, public ISettingsHandler, public ISubSettings
 {
 public:
+  struct LivePlaybackProfile
+  {
+    int hlsStartIndex;
+    int initialSyncMarginMs;
+  };
+
   static CMediaSettings& GetInstance();
+  static LivePlaybackProfile GetLivePlaybackProfile();
 
   bool Load(const TiXmlNode *settings) override;
   bool Save(TiXmlNode *settings) const override;

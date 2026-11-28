@@ -24371,3 +24371,23 @@ msgstr ""
 msgctxt "#39981"
 msgid "With automatic refresh rate switching and an empty whitelist, prefer a compatible 1920x1080 display mode. Keeps the normal selection when a matching mode is unavailable."
 msgstr ""
+
+msgctxt "#39982"
+msgid "Live playback latency"
+msgstr ""
+
+msgctxt "#39983"
+msgid "Applies when opening a stream. Choose a more recent segment for native live HLS and a shorter initial audio margin for real-time streams. If playback pauses, choose a more stable option and reopen the channel."
+msgstr ""
+
+msgctxt "#39984"
+msgid "More stable"
+msgstr ""
+
+msgctxt "#39985"
+msgid "Balanced"
+msgstr ""
+
+msgctxt "#39986"
+msgid "Closest to live"
+msgstr ""

@@ -19,6 +19,7 @@
 #include "messaging/helpers/DialogOKHelper.h"
 #include "music/MusicLibraryQueue.h"
 #include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
 #include "settings/dialogs/GUIDialogLibExportSettings.h"
 #include "settings/lib/Setting.h"
 #include "storage/MediaManager.h"
@@ -65,6 +66,22 @@ CMediaSettings& CMediaSettings::GetInstance()
 {
   static CMediaSettings sMediaSettings;
   return sMediaSettings;
+}
+
+CMediaSettings::LivePlaybackProfile CMediaSettings::GetLivePlaybackProfile()
+{
+#ifdef TARGET_ANDROID
+  const int preset = CServiceBroker::GetSettingsComponent()->GetSettings()->GetInt(
+      CSettings::SETTING_VIDEOPLAYER_LIVELATENCY);
+  switch (preset)
+  {
+    case 1: // Balanced
+      return {-2, 200};
+    case 2: // Closest to live
+      return {-1, 100};
+  }
+#endif
+  return {-3, 400};
 }
 
 bool CMediaSettings::Load(const TiXmlNode *settings)

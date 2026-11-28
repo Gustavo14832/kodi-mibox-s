@@ -24,8 +24,8 @@
 			<aspectratio>scale</aspectratio>
 			<fadetime>600</fadetime>
 			<animation effect="zoom" center="auto" end="102,102" time="0" condition="Integer.IsGreater(System.StereoscopicMode,0)">conditional</animation>
-			<animation effect="fade" start="0" end="100" time="400">WindowOpen</animation>
-			<animation effect="fade" start="100" end="0" time="300">WindowClose</animation>
+			<animation effect="fade" start="0" end="100" time="120">WindowOpen</animation>
+			<animation effect="fade" start="100" end="0" time="80">WindowClose</animation>
 			<animation effect="fade" time="400">VisibleChange</animation>
 			<imagepath background="true" colordiffuse="bg_overlay">$VAR[HomeFanartVar]</imagepath>
 			<visible>false</visible>
@@ -1123,8 +1123,8 @@
 				<depth>DepthBars</depth>
 				<bottom>0</bottom>
 				<height>70</height>
-				<animation effect="fade" start="0" end="100" time="300" delay="300">WindowOpen</animation>
-				<animation effect="fade" start="100" end="0" time="200">WindowClose</animation>
+				<animation effect="fade" start="0" end="100" time="120">WindowOpen</animation>
+				<animation effect="fade" start="100" end="0" time="80">WindowClose</animation>
 				<include condition="!Skin.HasSetting(hide_mediaflags)" content="MediaFlags">
 					<param name="infolabel_prefix" value="Container." />
 					<param name="resolution_var" value="$VAR[ContainerResolutionFlagVar]" />
@@ -1152,8 +1152,8 @@
 			<control type="group">
 				<depth>DepthBars</depth>
 				<animation effect="slide" end="0,-90" time="300" tween="sine" easing="inout" condition="$EXP[infodialog_active]">conditional</animation>
-				<animation effect="fade" start="0" end="100" time="300">WindowOpen</animation>
-				<animation effect="fade" start="100" end="0" time="200">WindowClose</animation>
+				<animation effect="fade" start="0" end="100" time="120">WindowOpen</animation>
+				<animation effect="fade" start="100" end="0" time="80">WindowClose</animation>
 				<top>30</top>
 				<left>90</left>
 				<control type="image">

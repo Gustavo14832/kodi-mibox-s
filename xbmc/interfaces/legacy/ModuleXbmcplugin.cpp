@@ -11,6 +11,9 @@
 #include "FileItem.h"
 #include "filesystem/PluginDirectory.h"
 
+#include <memory>
+#include <utility>
+
 namespace XBMCAddon
 {
 
@@ -33,19 +36,23 @@ namespace XBMCAddon
                            const std::vector<Tuple<String,const XBMCAddon::xbmcgui::ListItem*,bool> >& items,
                            int totalItems)
     {
-      CFileItemList fitems;
+      std::vector<CFileItemPtr> snapshots;
+      snapshots.reserve(items.size());
       for (const auto& item : items)
       {
         const String& url = item.first();
         const XBMCAddon::xbmcgui::ListItem* pListItem = item.second();
+        if (pListItem == nullptr)
+          throw new XBMCAddon::WrongTypeException("None not allowed as argument for listitem");
         bool bIsFolder = item.GetNumValuesSet() > 2 ? item.third() : false;
         pListItem->item->SetPath(url);
         pListItem->item->m_bIsFolder = bIsFolder;
-        fitems.Add(pListItem->item);
+        // Snapshot each tuple before a following entry can reuse its ListItem.
+        snapshots.emplace_back(std::make_shared<CFileItem>(*pListItem->item));
       }
 
       // call the directory class to add our items
-      return XFILE::CPluginDirectory::AddItems(handle, &fitems, totalItems);
+      return XFILE::CPluginDirectory::AddItems(handle, std::move(snapshots), totalItems);
     }
 
     void endOfDirectory(int handle, bool succeeded, bool updateListing,

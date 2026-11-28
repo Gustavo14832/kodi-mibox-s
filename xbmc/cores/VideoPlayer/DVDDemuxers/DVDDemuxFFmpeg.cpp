@@ -25,6 +25,7 @@
 #include "filesystem/Directory.h"
 #include "filesystem/File.h"
 #include "settings/AdvancedSettings.h"
+#include "settings/MediaSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/SystemClock.h"
@@ -236,6 +237,9 @@ bool CDVDDemuxFFmpeg::Aborted()
 
 bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool fileinfo)
 {
+  if (!pInput)
+    return false;
+
   const AVInputFormat* iformat = nullptr;
   std::string strFile;
   m_streaminfo = !pInput->IsRealtime() && !m_reopen;
@@ -246,9 +250,6 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
   m_seekToKeyFrame = false;
 
   const AVIOInterruptCB int_cb = { interrupt_cb, this };
-
-  if (!pInput)
-    return false;
 
   m_pInput = pInput;
   strFile = m_pInput->GetFileName();
@@ -270,7 +271,9 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
   }
 
   // open the demuxer
-  m_pFormatContext  = avformat_alloc_context();
+  m_pFormatContext = avformat_alloc_context();
+  if (!m_pFormatContext)
+    return false;
   m_pFormatContext->interrupt_callback = int_cb;
 
   // try to abort after 30 seconds
@@ -293,6 +296,16 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
       result = avformat_open_input(&m_pFormatContext, url.Get().c_str(), iformat, &options);
       if (result < 0)
       {
+        // A failed open frees the context. Restore cancellation for the fallback.
+        m_pFormatContext = avformat_alloc_context();
+        if (!m_pFormatContext)
+        {
+          av_dict_free(&options);
+          return false;
+        }
+        m_pFormatContext->interrupt_callback = int_cb;
+        av_dict_free(&options);
+        options = GetFFMpegOptionsFromInput();
         url.SetProtocol("mmst");
         strFile = url.Get();
       }
@@ -324,22 +337,10 @@ bool CDVDDemuxFFmpeg::Open(const std::shared_ptr<CDVDInputStream>& pInput, bool 
     }
     if (result < 0)
     {
+      av_dict_set_int(&options, "load_all_variants", 0, AV_DICT_DONT_OVERWRITE);
       if (avformat_open_input(&m_pFormatContext, strFile.c_str(), iformat, &options) < 0)
       {
         CLog::Log(LOGDEBUG, "Error, could not open file {}", CURL::GetRedacted(strFile));
-        Dispose();
-        av_dict_free(&options);
-        return false;
-      }
-      av_dict_free(&options);
-      avformat_close_input(&m_pFormatContext);
-      m_pFormatContext = avformat_alloc_context();
-      m_pFormatContext->interrupt_callback = int_cb;
-      AVDictionary* options = GetFFMpegOptionsFromInput();
-      av_dict_set_int(&options, "load_all_variants", 0, AV_OPT_SEARCH_CHILDREN);
-      if (avformat_open_input(&m_pFormatContext, strFile.c_str(), iformat, &options) < 0)
-      {
-        CLog::Log(LOGDEBUG, "Error, could not open file (2) {}", CURL::GetRedacted(strFile));
         Dispose();
         av_dict_free(&options);
         return false;
@@ -783,6 +784,13 @@ AVDictionary* CDVDDemuxFFmpeg::GetFFMpegOptionsFromInput()
 
   if (url.IsProtocol("http") || url.IsProtocol("https"))
   {
+#ifdef TARGET_ANDROID
+    // FFmpeg consumes this private option only for HLS and only uses it on a live playlist.
+    av_dict_set_int(&options, "live_start_index",
+                    CMediaSettings::GetLivePlaybackProfile().hlsStartIndex, AV_DICT_DONT_OVERWRITE);
+    // Give a briefly unavailable HLS segment one more chance before skipping it.
+    av_dict_set_int(&options, "seg_max_retry", 1, AV_DICT_DONT_OVERWRITE);
+#endif
     std::map<std::string, std::string> protocolOptions;
     url.GetProtocolOptions(protocolOptions);
     std::string headers;

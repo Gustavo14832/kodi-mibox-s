@@ -24,7 +24,9 @@
 #include "utils/log.h"
 #include "video/VideoInfoTag.h"
 
+#include <memory>
 #include <mutex>
+#include <utility>
 
 using namespace XFILE;
 using namespace ADDON;
@@ -177,16 +179,15 @@ bool CPluginDirectory::AddItem(int handle, const CFileItem *item, int totalItems
   return !dir->m_cancelled;
 }
 
-bool CPluginDirectory::AddItems(int handle, const CFileItemList *items, int totalItems)
+bool CPluginDirectory::AddItems(int handle, std::vector<std::shared_ptr<CFileItem>> items, int totalItems)
 {
   std::unique_lock<CCriticalSection> lock(GetScriptsLock());
   CPluginDirectory* dir = GetScriptFromHandle(handle);
   if (!dir)
     return false;
 
-  CFileItemList pItemList;
-  pItemList.Copy(*items);
-  dir->m_listItems->Append(pItemList);
+  for (auto& item : items)
+    dir->m_listItems->Add(std::move(item));
   dir->m_totalItems = totalItems;
 
   return !dir->m_cancelled;

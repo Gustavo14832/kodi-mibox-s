@@ -20,6 +20,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.Html;
 import android.text.method.LinkMovementMethod;
@@ -30,6 +31,9 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import java.io.File;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -45,12 +49,8 @@ import java.util.zip.ZipFile;
 public class Splash extends Activity
 {
 
-  private static final int Uninitialized = 0;
   private static final int InError = 1;
-  private static final int Checking = 2;
-  private static final int ChecksDone = 3;
   private static final int Clearing = 4;
-  private static final int Caching = 5;
   private static final int CachingDone = 6;
   private static final int WaitingStorageChecked = 7;
   private static final int StorageChecked = 8;
@@ -71,19 +71,19 @@ public class Splash extends Activity
   private ProgressBar mProgress = null;
   private TextView mTextView = null;
 
-  private int mState = Uninitialized;
   public AlertDialog myAlertDialog;
 
   private String sPackagePath = "";
   private String sXbmcHome = "";
-  private String sXbmcdata = "";
   private File fPackagePath = null;
   private File fXbmcHome = null;
-  private String sXbmcTemp = "";
+  private static final ExecutorService ASSET_EXECUTOR = Executors.newSingleThreadExecutor();
+  private long mStorageDeadline;
+  private boolean mPreparingAssets;
+  private final Runnable mRetryStartup = this::prepareStartup;
 
   private BroadcastReceiver mExternalStorageReceiver = null;
   private boolean mExternalStorageChecked = false;
-  private boolean mCachingDone = false;
   private boolean mPermissionOK = false;
   private boolean mHandoffPending = false;
   private boolean mMainLaunched = false;
@@ -103,8 +103,9 @@ public class Splash extends Activity
     @Override
     public void handleMessage(Message msg)
     {
-      mSplash.mState = msg.what;
-      switch (mSplash.mState)
+      if (isFinishing() || isDestroyed())
+        return;
+      switch (msg.what)
       {
         case InError:
           showErrorDialog(mSplash, "Error", mErrorMsg);
@@ -162,20 +163,11 @@ public class Splash extends Activity
             break;
           }
           break;
-        case Checking:
-          break;
         case Clearing:
           mSplash.mTextView.setText("Clearing cache...");
           mSplash.mProgress.setVisibility(View.INVISIBLE);
           break;
-        case Caching:
-          if (!mCachingDone)
-            new FillCache(mSplash).execute();
-          else
-            mStateMachine.sendEmptyMessage(CachingDone);
-          break;
         case CachingDone:
-          mSplash.mCachingDone = true;
           sendEmptyMessage(StartingXBMC);
           break;
         case CheckExternalStorage:
@@ -198,29 +190,7 @@ public class Splash extends Activity
           mSplash.mTextView.setText("External storage OK...");
           mExternalStorageChecked = true;
           mSplash.stopWatchingExternalStorage();
-          if (mSplash.mCachingDone)
-            sendEmptyMessage(StartingXBMC);
-          else
-          {
-            SetupEnvironment();
-
-            if (mState == InError)
-            {
-              sendEmptyMessage(InError);
-            }
-            if (fXbmcHome.exists() && fXbmcHome.lastModified() >= fPackagePath.lastModified())
-            {
-              mState = CachingDone;
-              mCachingDone = true;
-
-              sendEmptyMessage(StartingXBMC);
-            }
-            else
-            {
-              new FillCache(mSplash).execute();
-            }
-          }
-
+          prepareStartup();
           break;
         case StartingXBMC:
           mSplash.mTextView.setText("Starting @APP_NAME@...");
@@ -238,73 +208,102 @@ public class Splash extends Activity
   private class FillCache
   {
     private Splash mSplash = null;
-    private int mProgressStatus = 0;
-    private ExecutorService executor;
     private Handler handler;
 
     public FillCache(Splash splash)
     {
       mSplash = splash;
-      executor = Executors.newSingleThreadExecutor();
       handler = new Handler(Looper.getMainLooper());
     }
 
     public void execute()
     {
-      executor.execute(() -> {
+      ASSET_EXECUTOR.execute(() -> {
         Integer result = doInBackground();
         handler.post(() -> onPostExecute(result));
       });
     }
 
-    protected void publishProgress(Integer value)
+    private boolean removeCachedAsset(File entry) throws IOException
     {
-      handler.post(() -> onProgressUpdate(value));
-    }
-
-    void DeleteRecursive(File fileOrDirectory)
-    {
-      if (fileOrDirectory.isDirectory())
-        for (File child : fileOrDirectory.listFiles())
-          DeleteRecursive(child);
-
-      fileOrDirectory.delete();
+      // External cache paths may contain links. Only descend into actual directories.
+      File expected = new File(entry.getParentFile().getCanonicalFile(), entry.getName());
+      if (entry.isDirectory() && entry.getCanonicalFile().equals(expected))
+      {
+        File[] children = entry.listFiles();
+        if (children == null)
+          return false;
+        for (File child : children)
+          if (!removeCachedAsset(child))
+            return false;
+      }
+      return entry.delete();
     }
 
     protected Integer doInBackground()
     {
-      if (fXbmcHome.exists())
+      // An earlier Splash instance may already have finished the same package.
+      if (hasCurrentAssets())
+        return 0;
+
+      File assets = new File(fXbmcHome, "assets");
+      File marker = new File(fXbmcHome, ".kodi-assets-ready");
+      if (marker.exists() && !marker.delete())
       {
-        // Remove existing files
+        mErrorMsg = "Cannot update application assets.";
+        return -1;
+      }
+      if (assets.exists())
+      {
         mStateMachine.sendEmptyMessage(Clearing);
-        Log.d(TAG, "Removing existing " + fXbmcHome.toString());
-        DeleteRecursive(fXbmcHome);
+        try
+        {
+          if (!removeCachedAsset(assets))
+            throw new IOException("Cannot clear old assets.");
+        }
+        catch (IOException e)
+        {
+          Log.e(TAG, "Cannot clear old assets", e);
+          mErrorMsg = "Cannot update application assets.";
+          return -1;
+        }
       }
       fXbmcHome.mkdirs();
 
       Log.d(TAG, "apk: " + sPackagePath);
       Log.d(TAG, "output: " + sXbmcHome);
 
-      ZipFile zip;
-      byte[] buf = new byte[4096];
+      byte[] buf = new byte[64 * 1024];
       int n;
-      try
+      try (ZipFile zip = new ZipFile(sPackagePath))
       {
-        zip = new ZipFile(sPackagePath);
         Enumeration<? extends ZipEntry> entries = zip.entries();
-        mProgress.setProgress(0);
-        mProgress.setMax(zip.size());
+        final int total = zip.size();
+        int processed = 0;
+        int lastPercent = 0;
+        handler.post(() -> {
+          if (isFinishing() || isDestroyed())
+            return;
+          mSplash.mTextView.setText("Preparing for first run. Please wait...");
+          mSplash.mProgress.setMax(100);
+          mSplash.mProgress.setProgress(0);
+          mSplash.mProgress.setVisibility(View.VISIBLE);
+        });
 
-        mState = Caching;
-        publishProgress(mProgressStatus);
-
-        String cXbmcHome = fXbmcHome.getCanonicalPath();
-        Log.d(TAG, "output: " + cXbmcHome);
+        String assetRoot = assets.getCanonicalPath();
+        Log.d(TAG, "output: " + assetRoot);
 
         while (entries.hasMoreElements())
         {
-          // Update the progress bar
-          publishProgress(++mProgressStatus);
+          final int percent = (int) (++processed * 100L / total);
+          if (percent != lastPercent)
+          {
+            lastPercent = percent;
+            handler.post(() -> {
+              if (!isFinishing() && !isDestroyed())
+                mSplash.mProgress.setProgress(percent);
+            });
+          }
 
           ZipEntry e = (ZipEntry) entries.nextElement();
           String sName = e.getName();
@@ -317,7 +316,7 @@ public class Splash extends Activity
 
           // Zip Path Traversal vulnerability
           String cFullPath = fFullPath.getCanonicalPath();
-          if (!cFullPath.startsWith(cXbmcHome)) {
+          if (!cFullPath.equals(assetRoot) && !cFullPath.startsWith(assetRoot + File.separator)) {
             Log.w(TAG, "Unsafe unzipping pattern: " + cFullPath);
             continue;
           }
@@ -329,26 +328,19 @@ public class Splash extends Activity
           }
           fFullPath.getParentFile().mkdirs();
 
-          try
+          try (InputStream in = zip.getInputStream(e);
+               FileOutputStream out = new FileOutputStream(sFullPath))
           {
-            InputStream in = zip.getInputStream(e);
-            FileOutputStream out = new FileOutputStream(sFullPath);
             while ((n = in.read(buf)) > 0)
               out.write(buf, 0, n);
-
-            in.close();
-            out.close();
-          }
-          catch (IOException e1)
-          {
-            e1.printStackTrace();
           }
         }
 
-        zip.close();
-
-        fXbmcHome.setLastModified(fPackagePath.lastModified());
-
+        try (DataOutputStream ready = new DataOutputStream(new FileOutputStream(marker)))
+        {
+          ready.writeLong(fPackagePath.lastModified());
+          ready.writeLong(fPackagePath.length());
+        }
       }
       catch (FileNotFoundException e1)
       {
@@ -360,40 +352,15 @@ public class Splash extends Activity
       {
         e.printStackTrace();
         mErrorMsg = "Cannot read package.";
-        File obb = new File(sPackagePath);
-        obb.delete();
         return -1;
       }
-
-      mState = CachingDone;
-      publishProgress(0);
 
       return 0;
     }
 
-    protected void onProgressUpdate(Integer value)
-    {
-      switch (mState)
-      {
-        case Caching:
-          mSplash.mTextView.setText("Preparing for first run. Please wait...");
-          mSplash.mProgress.setVisibility(View.VISIBLE);
-          mSplash.mProgress.setProgress(value);
-          break;
-        case CachingDone:
-          mSplash.mProgress.setVisibility(View.INVISIBLE);
-          break;
-      }
-    }
-
     protected void onPostExecute(Integer result)
     {
-      if (result < 0)
-      {
-        mState = InError;
-      }
-
-      mStateMachine.sendEmptyMessage(mState);
+      mStateMachine.sendEmptyMessage(result < 0 ? InError : CachingDone);
     }
   }
 
@@ -428,95 +395,71 @@ public class Splash extends Activity
             .setMovementMethod(LinkMovementMethod.getInstance());
   }
 
-  private void SetupEnvironment()
+  private boolean hasCurrentAssets()
   {
+    File marker = new File(fXbmcHome, ".kodi-assets-ready");
+    if (!marker.isFile() || !new File(fXbmcHome, "assets").isDirectory())
+      return false;
+    try (DataInputStream ready = new DataInputStream(new FileInputStream(marker)))
+    {
+      return ready.readLong() == fPackagePath.lastModified() && ready.readLong() == fPackagePath.length();
+    }
+    catch (IOException e)
+    {
+      return false;
+    }
+  }
+
+  private void showSplash()
+  {
+    if (mProgress != null)
+      return;
+    setContentView(R.layout.activity_splash);
+    mProgress = (ProgressBar) findViewById(R.id.progressBar1);
+    mTextView = (TextView) findViewById(R.id.textView1);
+  }
+
+  private void prepareStartup()
+  {
+    if (isFinishing() || isDestroyed() || mPreparingAssets || mHandoffPending || mMainLaunched)
+      return;
+    mStateMachine.removeCallbacks(mRetryStartup);
+    String[] keys = {"xbmc.home", "xbmc.data", "xbmc.temp"};
+    long now = SystemClock.elapsedRealtime();
+    if (mStorageDeadline == 0)
+      mStorageDeadline = now + 20000;
+    for (String key : keys)
+    {
+      String path = XBMCProperties.getStringProperty(key, "");
+      if (!path.isEmpty() && !new File(path).exists())
+      {
+        if (now < mStorageDeadline)
+        {
+          showSplash();
+          mTextView.setText("Waiting for external storage...");
+          mStateMachine.postDelayed(mRetryStartup, 500);
+          return;
+        }
+        System.setProperty(key, "");
+      }
+    }
+
+    File cache = getCacheDir();
     sXbmcHome = XBMCProperties.getStringProperty("xbmc.home", "");
-    if (!sXbmcHome.isEmpty())
-    {
-      fXbmcHome = new File(sXbmcHome);
-      int loop = 20;
-      while (!fXbmcHome.exists() && loop > 0)
-      {
-        // Wait a while in case of non-primary sdcard
-        try
-        {
-          Thread.sleep(1000);
-        }
-        catch (InterruptedException e)
-        {
-          continue;
-        }
-        loop--;
-      }
-      if (!fXbmcHome.exists())
-      {
-        System.setProperty("xbmc.home", "");
-        sXbmcHome = "";
-      }
-    }
-    File fCacheDir = getCacheDir();
-    if (sXbmcHome.isEmpty())
-    {
-      sXbmcHome = fCacheDir.getAbsolutePath() + "/apk";
-      fXbmcHome = new File(sXbmcHome);
-    }
-    File fLibCache = new File(fCacheDir.getAbsolutePath() + "/lib");
-    fLibCache.mkdirs();
-
-    sXbmcdata = XBMCProperties.getStringProperty("xbmc.data", "");
-    if (!sXbmcdata.isEmpty())
-    {
-      File fXbmcData = new File(sXbmcdata);
-      int loop = 20;
-      while (!fXbmcData.exists() && loop > 0)
-      {
-        // Wait a while in case of non-primary sdcard
-        try
-        {
-          Thread.sleep(1000);
-        }
-        catch (InterruptedException e)
-        {
-          continue;
-        }
-        loop--;
-      }
-
-      if (!fXbmcData.exists())
-      {
-        sXbmcdata = "";
-        System.setProperty("xbmc.data", "");
-      }
-    }
-
-    sXbmcTemp = XBMCProperties.getStringProperty("xbmc.temp", "");
-    if (!sXbmcTemp.isEmpty())
-    {
-      File fXbmcTemp = new File(sXbmcTemp);
-      int loop = 20;
-      while (!fXbmcTemp.exists() && loop > 0)
-      {
-        // Wait a while in case of non-primary sdcard
-        try
-        {
-          Thread.sleep(1000);
-        }
-        catch (InterruptedException e)
-        {
-          continue;
-        }
-        loop--;
-      }
-
-      if (!fXbmcTemp.exists())
-      {
-        sXbmcTemp = "";
-        System.setProperty("xbmc.temp", "");
-      }
-    }
-
+    fXbmcHome = sXbmcHome.isEmpty() ? new File(cache, "apk") : new File(sXbmcHome);
+    sXbmcHome = fXbmcHome.getAbsolutePath();
+    new File(cache, "lib").mkdir();
     sPackagePath = getPackageResourcePath();
     fPackagePath = new File(sPackagePath);
+    if (hasCurrentAssets())
+    {
+      startXBMC();
+      return;
+    }
+
+    showSplash();
+    mPreparingAssets = true;
+    new FillCache(this).execute();
   }
 
   private boolean CheckPermissions()
@@ -617,7 +560,10 @@ public class Splash extends Activity
   void stopWatchingExternalStorage()
   {
     if (mExternalStorageReceiver != null)
+    {
       unregisterReceiver(mExternalStorageReceiver);
+      mExternalStorageReceiver = null;
+    }
   }
 
   @Override
@@ -678,16 +624,13 @@ public class Splash extends Activity
   {
     super.onCreate(savedInstanceState);
 
-    // Be sure properties are initialized for native
-    XBMCProperties.initializeProperties();
-
     // Check if @APP_NAME@ is not already running
     ActivityManager activityManager = (ActivityManager) getBaseContext()
             .getSystemService(Context.ACTIVITY_SERVICE);
     List<RunningTaskInfo> tasks = activityManager
             .getRunningTasks(Integer.MAX_VALUE);
     for (RunningTaskInfo task : tasks)
-      if (task.topActivity.toString().equalsIgnoreCase(
+      if (task.topActivity != null && task.topActivity.toString().equalsIgnoreCase(
               "ComponentInfo{@APP_PACKAGE@/@APP_PACKAGE@.Main}"))
       {
         // @APP_NAME@ already running; just activate it
@@ -695,61 +638,32 @@ public class Splash extends Activity
         return;
       }
 
-    mStateMachine.sendEmptyMessage(Checking);
-
-    Log.d(TAG, "External storage = " + Environment.getExternalStorageDirectory().getAbsolutePath() + "; state = " + Environment.getExternalStorageState());
-    if (Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState()))
-      mExternalStorageChecked = true;
-
+    XBMCProperties.initializeProperties();
+    mExternalStorageChecked = Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState());
     mPermissionOK = CheckPermissions();
     if (!mPermissionOK)
     {
-      mState = CheckingPermissionsInfo;
+      showSplash();
+      mStateMachine.sendEmptyMessage(CheckingPermissionsInfo);
     }
-    else
+    else if (!mExternalStorageChecked)
     {
-      if (mState != InError && mExternalStorageChecked)
-      {
-        mState = ChecksDone;
-
-        SetupEnvironment();
-
-        if (mState != InError && fXbmcHome.exists() && fXbmcHome.lastModified() >= fPackagePath.lastModified())
-        {
-          mState = CachingDone;
-          mCachingDone = true;
-        }
-      }
-    }
-
-    if (mState != InError && mCachingDone && mExternalStorageChecked && mPermissionOK)
-    {
-      startXBMC();
-      return;
-    }
-
-    setContentView(R.layout.activity_splash);
-    mProgress = (ProgressBar) findViewById(R.id.progressBar1);
-    mTextView = (TextView) findViewById(R.id.textView1);
-
-    if (mState == InError || mState == CheckingPermissionsInfo)
-    {
-      mStateMachine.sendEmptyMessage(mState);
-      return;
-    }
-
-    if (!mExternalStorageChecked)
-    {
+      showSplash();
       startWatchingExternalStorage();
       mStateMachine.sendEmptyMessage(WaitingStorageChecked);
     }
     else
     {
-      if (!mCachingDone)
-        new FillCache(this).execute();
-      else
-        mStateMachine.sendEmptyMessage(CachingDone);
+      prepareStartup();
     }
+  }
+
+  @Override
+  protected void onDestroy()
+  {
+    mStateMachine.removeCallbacksAndMessages(null);
+    stopWatchingExternalStorage();
+    super.onDestroy();
   }
 
   private boolean isAndroidTV()

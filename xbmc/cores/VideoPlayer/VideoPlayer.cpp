@@ -47,6 +47,7 @@
 #include "input/actions/ActionIDs.h"
 #include "messaging/ApplicationMessenger.h"
 #include "settings/AdvancedSettings.h"
+#include "settings/MediaSettings.h"
 #include "settings/Settings.h"
 #include "settings/SettingsComponent.h"
 #include "threads/SingleLock.h"
@@ -2076,7 +2077,12 @@ void CVideoPlayer::HandlePlaySpeed()
       else if (m_CurrentAudio.starttime != DVD_NOPTS_VALUE && m_CurrentAudio.packets > 0)
       {
         if (m_pInputStream->IsRealtime())
-          clock = m_CurrentAudio.starttime - m_CurrentAudio.cachetotal - DVD_MSEC_TO_TIME(400);
+        {
+          // Use the full margin again when recovering from a stall or resynchronising.
+          const int marginMs =
+              m_State.streamsReady ? 400 : CMediaSettings::GetLivePlaybackProfile().initialSyncMarginMs;
+          clock = m_CurrentAudio.starttime - m_CurrentAudio.cachetotal - DVD_MSEC_TO_TIME(marginMs);
+        }
         else
           clock = m_CurrentAudio.starttime - m_CurrentAudio.cachetime;
 

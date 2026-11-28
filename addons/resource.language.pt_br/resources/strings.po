@@ -22138,3 +22138,23 @@ msgstr "Preferir 1080p na reprodução de vídeo"
 msgctxt "#39981"
 msgid "With automatic refresh rate switching and an empty whitelist, prefer a compatible 1920x1080 display mode. Keeps the normal selection when a matching mode is unavailable."
 msgstr "Com a troca automática de taxa de atualização e a lista de modos permitidos vazia, prioriza um modo de tela 1920x1080 compatível. Usa a seleção normal quando não houver um modo correspondente."
+
+msgctxt "#39982"
+msgid "Live playback latency"
+msgstr "Atraso da transmissão ao vivo"
+
+msgctxt "#39983"
+msgid "Applies when opening a stream. Choose a more recent segment for native live HLS and a shorter initial audio margin for real-time streams. If playback pauses, choose a more stable option and reopen the channel."
+msgstr "Aplica-se ao abrir a transmissão. Escolhe um trecho mais recente em canais HLS do player nativo e reduz a margem inicial de áudio em fontes identificadas como ao vivo. Se houver pausas, selecione um modo mais estável e reabra o canal."
+
+msgctxt "#39984"
+msgid "More stable"
+msgstr "Mais estável"
+
+msgctxt "#39985"
+msgid "Balanced"
+msgstr "Equilibrado"
+
+msgctxt "#39986"
+msgid "Closest to live"
+msgstr "Mais perto do ao vivo"
