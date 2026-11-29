@@ -1232,16 +1232,23 @@
 		<height>100</height>
 		<width>auto</width>
 	</include>
+	<expression name="cinema_default_palette">String.IsEmpty(Skin.CurrentColourTheme) | String.IsEqual(Skin.CurrentColourTheme,SKINDEFAULT) | String.IsEqual(Skin.CurrentColourTheme,defaults.xml)</expression>
 	<include name="ColoredBackgroundImages">
 		<control type="image">
-			<visible>![String.IsEmpty(Skin.CurrentColourTheme) | String.IsEqual(Skin.CurrentColourTheme,SKINDEFAULT) | String.IsEqual(Skin.CurrentColourTheme,defaults.xml)]</visible>
+			<visible>$EXP[cinema_default_palette]</visible>
 			<depth>DepthBackground</depth>
-			<include>FullScreenDimensions	<control type="image"><include>FullScreenDimensions</include><texture>colors/black.png</texture><visible>String.IsEmpty(Skin.CurrentColourTheme) | String.IsEqual(Skin.CurrentColourTheme,SKINDEFAULT) | String.IsEqual(Skin.CurrentColourTheme,defaults.xml)</visible></control>
-	</include>
+			<include>FullScreenDimensions</include>
+			<texture>colors/black.png</texture>
+		</control>
+		<control type="image">
+			<visible>!$EXP[cinema_default_palette]</visible>
+			<depth>DepthBackground</depth>
+			<include>FullScreenDimensions</include>
 			<aspectratio>scale</aspectratio>
 			<texture colordiffuse="primary_background">special://skin/extras/backgrounds/primary.jpg</texture>
 		</control>
 		<control type="image">
+			<visible>!$EXP[cinema_default_palette]</visible>
 			<depth>DepthBackground</depth>
 			<include>FullScreenDimensions</include>
 			<aspectratio>scale</aspectratio>
@@ -1627,8 +1634,6 @@
 				<width>410</width>
 				<height>270</height>
 				<texture colordiffuse="cinema_surface">colors/white.png</texture>
-
-				<bordersize>20</bordersize>
 			</control>
 			<control type="image">
 				<centerleft>50%</centerleft>
@@ -1662,8 +1667,6 @@
 					<width>410</width>
 					<height>270</height>
 					<texture colordiffuse="cinema_surface">colors/white.png</texture>
-
-					<bordersize>20</bordersize>
 				</control>
 				<control type="image">
 					<left>-5</left>

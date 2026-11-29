@@ -108,7 +108,7 @@
 					<top>4</top>
 					<width>308</width>
 					<height>169</height>
-					<aspectratio>scale</aspectratio>
+					<aspectratio>$PARAM[art_aspect]</aspectratio>
 					<texture background="true" fallback="DefaultVideo.png">$VAR[CinemaCardArt]</texture>
 				</control>
 				<control type="label">
@@ -143,6 +143,7 @@
 		</definition>
 	</include>
 	<include name="CinemaShelf">
+		<param name="art_aspect">scale</param>
 		<definition>
 			<control type="group" id="$PARAM[group_id]">
 				<height>282</height>
@@ -171,11 +172,13 @@
 					<onback>9000</onback>
 					<itemlayout width="340" height="228">
 						<include content="CinemaMediaCard">
+							<param name="art_aspect" value="$PARAM[art_aspect]" />
 							<param name="active" value="false" />
 						</include>
 					</itemlayout>
 					<focusedlayout width="340" height="228">
 						<include content="CinemaMediaCard">
+							<param name="art_aspect" value="$PARAM[art_aspect]" />
 							<param name="active" value="Control.HasFocus($PARAM[list_id])" />
 						</include>
 					</focusedlayout>
@@ -404,6 +407,7 @@
 				</control>
 				<include content="CinemaShelf">
 					<param name="list_id" value="18260" />
+					<param name="art_aspect" value="keep" />
 					<param name="group_id" value="18261" />
 					<param name="heading" value="$LOCALIZE[1037]" />
 					<param name="path" value="addons://sources/video/" />

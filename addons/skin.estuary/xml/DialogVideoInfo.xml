@@ -15,13 +15,9 @@
 				<left>66</left>
 				<include>OpenClose_Left</include>
 				<control type="image">
-					<top>-16</top>
-					<left>-16</left>
-					<width>566</width>
-					<height>841</height>
-					<texture>colors/black.png</texture>
-					<bordertexture border="21" infill="false">overlays/shadow.png</bordertexture>
-					<bordersize>20</bordersize>
+					<width>534</width>
+					<height>809</height>
+					<texture colordiffuse="cinema_surface">colors/white.png</texture>
 				</control>
 				<control type="image">
 					<depth>DepthContentPopout</depth>
@@ -286,7 +282,7 @@
 						<height>283</height>
 						<align>center</align>
 						<aligny>center</aligny>
-						<font>font40_title</font>
+						<font>font36_title</font>
 						<label>$LOCALIZE[31079]</label>
 					</control>
 				</control>

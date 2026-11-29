@@ -146,7 +146,13 @@
 						<texture colordiffuse="cinema_surface">colors/white.png</texture>
 						<visible>Control.HasFocus($PARAM[list_id])</visible>
 					</control>
-					<control type="image"><left>0</left><width>6</width><height>list_item_height</height><texture colordiffuse="cinema_accent">colors/white.png</texture><visible>Control.HasFocus($PARAM[list_id])</visible></control>
+					<control type="image">
+						<left>0</left>
+						<width>6</width>
+						<height>list_item_height</height>
+						<texture colordiffuse="cinema_accent">colors/white.png</texture>
+						<visible>Control.HasFocus($PARAM[list_id])</visible>
+					</control>
 					<control type="label">
 						<left>70</left>
 						<right>70</right>
