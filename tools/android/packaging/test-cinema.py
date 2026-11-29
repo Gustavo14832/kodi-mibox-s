@@ -88,6 +88,12 @@ def test_addon_and_player():
     rpc("Input.ShowOSD")
     wait_window(12901)
     capture("player-controls")
+    # The time readout is drawn by DialogSeekBar underneath the OSD buttons.
+    # Catch a foreground background image obscuring the time during playback.
+    time_label = subprocess.check_output([
+        "ffmpeg", "-hide_banner", "-loglevel", "error", "-i", str(OUTPUT / "player-controls.jpg"),
+        "-vf", "crop=220:35:530:662,format=gray", "-f", "rawvideo", "-"])
+    assert sum(pixel > 150 for pixel in time_label) >= 80, "Playback time is obscured"
     rpc("Input.Back")
     wait_window(12005)
     rpc("Player.Stop", playerid=1)
