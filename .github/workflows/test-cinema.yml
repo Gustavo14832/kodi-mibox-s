@@ -1,0 +1,43 @@
+name: Cinema TV navigation
+
+on:
+  push:
+    branches: [visual/cinema-oled]
+    paths:
+      - 'addons/skin.estuary/**'
+      - '.github/workflows/test-cinema.yml'
+      - 'tools/android/packaging/test-cinema.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  navigation:
+    runs-on: ubuntu-24.04
+    container: debian:trixie
+    timeout-minutes: 15
+    steps:
+      - name: Install Kodi Omega and a virtual display
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            kodi kodi-bin kodi-data xvfb xauth dbus-x11 libgl1-mesa-dri \
+            python3 ffmpeg git ca-certificates
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            addons/skin.estuary
+            tools/android/packaging
+      - name: Exercise the TV interface
+        run: |
+          cp -r addons/skin.estuary/. /usr/share/kodi/addons/skin.estuary/
+          mkdir -p /tmp/cinema-home /tmp/cinema-qa
+          HOME=/tmp/cinema-home LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX" \
+            dbus-run-session -- python3 tools/android/packaging/test-cinema.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Cinema-TV-preview
+          path: /tmp/cinema-qa
+          retention-days: 7

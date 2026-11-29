@@ -17,23 +17,15 @@
 			<onclick>noop</onclick>
 			<visible allowhiddenfocus="true">Control.HasFocus(20001)</visible>
 		</control>
-		<include>DefaultBackground</include>
-		<control type="multiimage">
-			<depth>DepthBackground</depth>
-			<include>FullScreenDimensions</include>
-			<aspectratio>scale</aspectratio>
-			<fadetime>600</fadetime>
-			<animation effect="zoom" center="auto" end="102,102" time="0" condition="Integer.IsGreater(System.StereoscopicMode,0)">conditional</animation>
-			<animation effect="fade" start="0" end="100" time="120">WindowOpen</animation>
-			<animation effect="fade" start="100" end="0" time="80">WindowClose</animation>
-			<animation effect="fade" time="400">VisibleChange</animation>
-			<imagepath background="true" colordiffuse="bg_overlay">$VAR[HomeFanartVar]</imagepath>
-			<visible>false</visible>
-		</control>
+		<include>CinemaHome</include>
 		<control type="group">
 			<animation effect="fade" start="100" end="0" time="200" tween="sine" condition="$EXP[infodialog_active]">Conditional</animation>
 			<control type="group" id="2000">
-				<left>462</left>
+				<left>18</left>
+				<top>85</top>
+				<right>0</right>
+				<bottom>0</bottom>
+				<visible>!String.IsEqual(Container(9000).ListItem.Property(id),cinema)</visible>
 				<animation type="Conditional" condition="Control.IsVisible(20000)" reversible="false">
 					<effect type="slide" end="0,20" time="60" tween="sine" />
 					<effect type="slide" end="0,-20" time="180" tween="sine" delay="80" />
@@ -877,89 +869,74 @@
 				</control>
 			</control>
 			<control type="group">
-				<depth>DepthContentPanel</depth>
-				<include>OpenClose_Left</include>
-				<include content="ContentPanel">
-					<param name="width" value="522" />
-				</include>
-				<control type="fixedlist" id="9000">
+				<depth>DepthBars</depth>
+				<control type="image">
 					<left>0</left>
-					<top>240</top>
-					<width>462</width>
-					<bottom>-10</bottom>
-					<movement>7</movement>
-					<focusposition>0</focusposition>
+					<top>0</top>
+					<width>100%</width>
+					<height>95</height>
+					<texture colordiffuse="black">colors/white.png</texture>
+				</control>
+				<control type="image">
+					<left>63</left>
+					<top>28</top>
+					<width>129</width>
+					<height>38</height>
+					<aspectratio>keep</aspectratio>
+					<texture>special://xbmc/media/vendor_logo.png</texture>
+				</control>
+				<control type="list" id="9000">
+					<left>237</left>
+					<right>408</right>
+					<top>14</top>
+					<height>68</height>
+					<orientation>horizontal</orientation>
+					<scrolltime tween="sine" easing="out">115</scrolltime>
 					<onfocus>ClearProperty(listposition,home)</onfocus>
-					<onright>SetFocus($INFO[Container(9000).ListItem.Property(menu_id)])</onright>
+					<onleft>700</onleft>
+					<onright>700</onright>
 					<onup>700</onup>
-					<ondown>700</ondown>
-					<scrolltime tween="cubic" easing="out">140</scrolltime>
-					<focusedlayout height="95">
-						<control type="group">
-							<animation effect="fade" start="100" end="0" time="0">UnFocus</animation>
-							<control type="image">
-								<left>0</left>
-								<top>0</top>
-								<width>462</width>
-								<height>95</height>
-								<texture colordiffuse="button_focus">lists/focus.png</texture>
-								<animation effect="fade" start="100" end="0" time="0" condition="[!Control.HasFocus(9000) + !ControlGroup(700).HasFocus] | System.HasActiveModalDialog">Conditional</animation>
-							</control>
-							<control type="image">
-								<left>-3</left>
-								<top>1</top>
-								<width>95</width>
-								<height>95</height>
-								<texture colordiffuse="button_focus">$INFO[ListItem.Art(thumb)]</texture>
-								<animation effect="fade" start="0" end="100" time="120" reversible="false">Focus</animation>
-							</control>
-							<control type="image">
-								<left>0</left>
-								<top>0</top>
-								<width>95</width>
-								<height>95</height>
-								<texture colordiffuse="51FFFFFF">colors/black.png</texture>
-								<animation effect="fade" start="100" end="0" time="0" condition="[!Control.HasFocus(9000) + !ControlGroup(700).HasFocus] | System.HasActiveModalDialog">Conditional</animation>
-							</control>
-						</control>
-						<control type="image">
-							<left>-3</left>
-							<top>1</top>
-							<width>95</width>
-							<height>95</height>
-							<texture>$INFO[ListItem.Art(thumb)]</texture>
-						</control>
+					<ondown>SetFocus($INFO[Container(9000).ListItem.Property(menu_id)])</ondown>
+					<itemlayout width="174" height="67">
 						<control type="label">
-							<left>104</left>
+							<left>2</left>
 							<top>0</top>
-							<height>95</height>
-							<width>560</width>
+							<width>170</width>
+							<height>61</height>
+							<align>center</align>
 							<aligny>center</aligny>
-							<font>font37</font>
+							<font>font25_title</font>
+							<textcolor>grey</textcolor>
 							<label>$INFO[ListItem.Label]</label>
-							<shadowcolor>text_shadow</shadowcolor>
-						</control>
-					</focusedlayout>
-					<itemlayout height="95">
-						<control type="image">
-							<left>-3</left>
-							<top>1</top>
-							<width>95</width>
-							<height>95</height>
-							<texture colordiffuse="44FFFFFF">$INFO[ListItem.Art(thumb)]</texture>
-						</control>
-						<control type="label">
-							<left>104</left>
-							<top>0</top>
-							<height>95</height>
-							<width>560</width>
-							<aligny>center</aligny>
-							<font>font37</font>
-							<label>$INFO[ListItem.Label]</label>
-							<shadowcolor>text_shadow</shadowcolor>
 						</control>
 					</itemlayout>
+					<focusedlayout width="174" height="67">
+						<control type="label">
+							<left>2</left>
+							<top>0</top>
+							<width>170</width>
+							<height>61</height>
+							<align>center</align>
+							<aligny>center</aligny>
+							<font>font25_title</font>
+							<textcolor>white</textcolor>
+							<label>$INFO[ListItem.Label]</label>
+						</control>
+						<control type="image">
+							<left>49</left>
+							<top>59</top>
+							<width>76</width>
+							<height>4</height>
+							<texture colordiffuse="cinema_accent">colors/white.png</texture>
+						</control>
+					</focusedlayout>
 					<content>
+						<item>
+							<label>$LOCALIZE[31940]</label>
+							<onclick>SetFocus(18100)</onclick>
+							<property name="menu_id">$NUMBER[18100]</property>
+							<property name="id">cinema</property>
+						</item>
 						<item>
 							<label>$LOCALIZE[342]</label>
 							<onclick condition="Library.HasContent(movies) + Skin.HasSetting(home_no_categories_widget) + !System.GetBool(myvideos.flatten)">ActivateWindow(Videos,videodb://movies/,return)</onclick>
@@ -1074,95 +1051,60 @@
 					</content>
 				</control>
 				<control type="grouplist" id="700">
+					<right>160</right>
+					<top>18</top>
+					<width>234</width>
+					<height>60</height>
 					<orientation>horizontal</orientation>
 					<itemgap>0</itemgap>
-					<left>-8</left>
-					<width>480</width>
-					<height>110</height>
-					<top>100</top>
-					<onup>SetFocus(9000,99,absolute)</onup>
-					<ondown>SetFocus(9000,0,absolute)</ondown>
-					<onright>2000</onright>
-					<align>justify</align>
-					<include content="IconButton">
-						<param name="control_id" value="804" />
-						<param name="onclick" value="ActivateWindow(shutdownmenu)" />
-						<param name="icon" value="icons/power.png" />
-						<param name="label" value="$LOCALIZE[33060]" />
-					</include>
-					<include content="IconButton">
-						<param name="control_id" value="802" />
-						<param name="onclick" value="ActivateWindow(settings)" />
-						<param name="icon" value="icons/settings.png" />
-						<param name="label" value="$LOCALIZE[21417]" />
-					</include>
-					<include content="IconButton">
-						<param name="control_id" value="801" />
-						<param name="onclick" value="ActivateWindow(1107)" />
-						<param name="icon" value="icons/search.png" />
+					<align>right</align>
+					<onleft>9000</onleft>
+					<onright>9000</onright>
+					<ondown>9000</ondown>
+					<onup>9000</onup>
+					<include content="CinemaUtility">
+						<param name="id" value="801" />
 						<param name="label" value="$LOCALIZE[137]" />
+						<param name="action" value="ActivateWindow(1107)" />
+						<param name="icon" value="icons/search.png" />
 					</include>
-					<include content="IconButton">
-						<param name="control_id" value="803" />
-						<param name="onclick" value="Fullscreen" />
-						<param name="icon" value="icons/now-playing/fullscreen.png" />
+					<include content="CinemaUtility">
+						<param name="id" value="802" />
+						<param name="label" value="$LOCALIZE[21417]" />
+						<param name="action" value="ActivateWindow(settings)" />
+						<param name="icon" value="icons/settings.png" />
+					</include>
+					<include content="CinemaUtility">
+						<param name="id" value="804" />
+						<param name="label" value="$LOCALIZE[33060]" />
+						<param name="action" value="ActivateWindow(shutdownmenu)" />
+						<param name="icon" value="icons/power.png" />
+					</include>
+					<include content="CinemaUtility">
+						<param name="id" value="803" />
 						<param name="label" value="$LOCALIZE[31000]" />
+						<param name="action" value="Fullscreen" />
+						<param name="icon" value="icons/now-playing/fullscreen.png" />
 						<param name="visible" value="Player.HasMedia + !Player.IsRemote" />
 					</include>
-					<include content="IconButton">
-						<param name="control_id" value="805" />
-						<param name="onclick" value="ActivateWindow(playercontrols)" />
-						<param name="icon" value="icons/now-playing/fullscreen.png" />
+					<include content="CinemaUtility">
+						<param name="id" value="805" />
 						<param name="label" value="$LOCALIZE[31000]" />
+						<param name="action" value="ActivateWindow(playercontrols)" />
+						<param name="icon" value="icons/now-playing/fullscreen.png" />
 						<param name="visible" value="Player.HasMedia + Player.IsRemote + !Player.HasAudio" />
 					</include>
 				</control>
-			</control>
-			<include>BottomBar</include>
-			<control type="group">
-				<depth>DepthBars</depth>
-				<bottom>0</bottom>
-				<height>70</height>
-				<animation effect="fade" start="0" end="100" time="120">WindowOpen</animation>
-				<animation effect="fade" start="100" end="0" time="80">WindowClose</animation>
-				<include condition="!Skin.HasSetting(hide_mediaflags)" content="MediaFlags">
-					<param name="infolabel_prefix" value="Container." />
-					<param name="resolution_var" value="$VAR[ContainerResolutionFlagVar]" />
-				</include>
-				<control type="rss">
-					<animation effect="slide" end="0,90" time="300" tween="sine" easing="inout" condition="$EXP[infodialog_active]">conditional</animation>
-					<left>0</left>
-					<bottom>0</bottom>
-					<height>39</height>
-					<width>100%</width>
-					<font>font12</font>
-					<urlset>1</urlset>
-					<hitrect x="-100" y="0" w="1" h="1" />
-					<titlecolor>button_focus</titlecolor>
-					<textcolor>button_focus</textcolor>
-					<shadowcolor>text_shadow</shadowcolor>
-					<headlinecolor>FFC0C0C0</headlinecolor>
-					<visible>Skin.HasSetting(hide_mediaflags) | !ControlGroup(2000).HasFocus</visible>
-					<animation effect="fade" time="300">VisibleChange</animation>
-				</control>
-			</control>
-			<include content="TopBar">
-				<param name="breadcrumbs_label" value="" />
-			</include>
-			<control type="group">
-				<depth>DepthBars</depth>
-				<animation effect="slide" end="0,-90" time="300" tween="sine" easing="inout" condition="$EXP[infodialog_active]">conditional</animation>
-				<animation effect="fade" start="0" end="100" time="120">WindowOpen</animation>
-				<animation effect="fade" start="100" end="0" time="80">WindowClose</animation>
-				<top>30</top>
-				<left>90</left>
-				<control type="image">
-					<left>4</left>
-					<top>0</top>
-					<aspectratio>keep</aspectratio>
-					<width>192</width>
-					<height>56</height>
-					<texture>special://xbmc/media/vendor_logo.png</texture>
+				<control type="label">
+					<right>49</right>
+					<top>20</top>
+					<width>105</width>
+					<height>59</height>
+					<align>right</align>
+					<aligny>center</aligny>
+					<font>font25_narrow</font>
+					<textcolor>grey</textcolor>
+					<label>$INFO[System.Time]</label>
 				</control>
 			</control>
 		</control>

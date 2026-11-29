@@ -286,7 +286,7 @@
 						<height>283</height>
 						<align>center</align>
 						<aligny>center</aligny>
-						<font>font36_title</font>
+						<font>font40_title</font>
 						<label>$LOCALIZE[31079]</label>
 					</control>
 				</control>

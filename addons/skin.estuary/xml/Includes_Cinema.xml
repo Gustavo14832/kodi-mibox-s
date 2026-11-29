@@ -1,0 +1,437 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<includes>
+	<variable name="CinemaHeroTitle">
+		<value condition="Control.HasFocus(18210)">$INFO[Container(18210).ListItem.Label]</value>
+		<value condition="Control.HasFocus(18220)">$INFO[Container(18220).ListItem.Label]</value>
+		<value condition="Control.HasFocus(18230)">$INFO[Container(18230).ListItem.Label]</value>
+		<value condition="Control.HasFocus(18240)">$INFO[Container(18240).ListItem.Label]</value>
+		<value condition="Integer.IsGreater(Container(18210).NumItems,0)">$INFO[Container(18210).ListItem.Label]</value>
+		<value condition="Integer.IsGreater(Container(18220).NumItems,0)">$INFO[Container(18220).ListItem.Label]</value>
+		<value condition="Integer.IsGreater(Container(18230).NumItems,0)">$INFO[Container(18230).ListItem.Label]</value>
+		<value condition="Integer.IsGreater(Container(18240).NumItems,0)">$INFO[Container(18240).ListItem.Label]</value>
+		<value>$LOCALIZE[31941]</value>
+	</variable>
+	<variable name="CinemaHeroPlot">
+		<value condition="Control.HasFocus(18210)">$INFO[Container(18210).ListItem.Plot]</value>
+		<value condition="Control.HasFocus(18220)">$INFO[Container(18220).ListItem.Plot]</value>
+		<value condition="Control.HasFocus(18230)">$INFO[Container(18230).ListItem.Plot]</value>
+		<value condition="Control.HasFocus(18240)">$INFO[Container(18240).ListItem.Plot]</value>
+		<value condition="Integer.IsGreater(Container(18210).NumItems,0)">$INFO[Container(18210).ListItem.Plot]</value>
+		<value condition="Integer.IsGreater(Container(18220).NumItems,0)">$INFO[Container(18220).ListItem.Plot]</value>
+		<value condition="Integer.IsGreater(Container(18230).NumItems,0)">$INFO[Container(18230).ListItem.Plot]</value>
+		<value condition="Integer.IsGreater(Container(18240).NumItems,0)">$INFO[Container(18240).ListItem.Plot]</value>
+		<value>$LOCALIZE[31942]</value>
+	</variable>
+	<variable name="CinemaHeroSection">
+		<value condition="Control.HasFocus(18210)">$LOCALIZE[31947]</value>
+		<value condition="Control.HasFocus(18220)">$LOCALIZE[31950]</value>
+		<value condition="Control.HasFocus(18230)">$LOCALIZE[31948]</value>
+		<value condition="Control.HasFocus(18240)">$LOCALIZE[31949]</value>
+		<value condition="Integer.IsGreater(Container(18210).NumItems,0)">$LOCALIZE[31947]</value>
+		<value condition="Integer.IsGreater(Container(18220).NumItems,0)">$LOCALIZE[31950]</value>
+		<value condition="Integer.IsGreater(Container(18230).NumItems,0)">$LOCALIZE[31948]</value>
+		<value condition="Integer.IsGreater(Container(18240).NumItems,0)">$LOCALIZE[31949]</value>
+		<value>$LOCALIZE[31951]</value>
+	</variable>
+	<variable name="CinemaHeroArt">
+		<value condition="Control.HasFocus(18210) + !String.IsEmpty(Container(18210).ListItem.Art(fanart))">$INFO[Container(18210).ListItem.Art(fanart)]</value>
+		<value condition="Control.HasFocus(18210) + !String.IsEmpty(Container(18210).ListItem.Art(tvshow.fanart))">$INFO[Container(18210).ListItem.Art(tvshow.fanart)]</value>
+		<value condition="Control.HasFocus(18210) + !String.IsEmpty(Container(18210).ListItem.Art(landscape))">$INFO[Container(18210).ListItem.Art(landscape)]</value>
+		<value condition="Control.HasFocus(18210) + !String.IsEmpty(Container(18210).ListItem.Art(thumb))">$INFO[Container(18210).ListItem.Art(thumb)]</value>
+		<value condition="Control.HasFocus(18210)">special://skin/extras/home-images/movie.jpg</value>
+		<value condition="Control.HasFocus(18220) + !String.IsEmpty(Container(18220).ListItem.Art(fanart))">$INFO[Container(18220).ListItem.Art(fanart)]</value>
+		<value condition="Control.HasFocus(18220) + !String.IsEmpty(Container(18220).ListItem.Art(tvshow.fanart))">$INFO[Container(18220).ListItem.Art(tvshow.fanart)]</value>
+		<value condition="Control.HasFocus(18220) + !String.IsEmpty(Container(18220).ListItem.Art(landscape))">$INFO[Container(18220).ListItem.Art(landscape)]</value>
+		<value condition="Control.HasFocus(18220) + !String.IsEmpty(Container(18220).ListItem.Art(thumb))">$INFO[Container(18220).ListItem.Art(thumb)]</value>
+		<value condition="Control.HasFocus(18220)">special://skin/extras/home-images/movie.jpg</value>
+		<value condition="Control.HasFocus(18230) + !String.IsEmpty(Container(18230).ListItem.Art(fanart))">$INFO[Container(18230).ListItem.Art(fanart)]</value>
+		<value condition="Control.HasFocus(18230) + !String.IsEmpty(Container(18230).ListItem.Art(tvshow.fanart))">$INFO[Container(18230).ListItem.Art(tvshow.fanart)]</value>
+		<value condition="Control.HasFocus(18230) + !String.IsEmpty(Container(18230).ListItem.Art(landscape))">$INFO[Container(18230).ListItem.Art(landscape)]</value>
+		<value condition="Control.HasFocus(18230) + !String.IsEmpty(Container(18230).ListItem.Art(thumb))">$INFO[Container(18230).ListItem.Art(thumb)]</value>
+		<value condition="Control.HasFocus(18230)">special://skin/extras/home-images/movie.jpg</value>
+		<value condition="Control.HasFocus(18240) + !String.IsEmpty(Container(18240).ListItem.Art(fanart))">$INFO[Container(18240).ListItem.Art(fanart)]</value>
+		<value condition="Control.HasFocus(18240) + !String.IsEmpty(Container(18240).ListItem.Art(tvshow.fanart))">$INFO[Container(18240).ListItem.Art(tvshow.fanart)]</value>
+		<value condition="Control.HasFocus(18240) + !String.IsEmpty(Container(18240).ListItem.Art(landscape))">$INFO[Container(18240).ListItem.Art(landscape)]</value>
+		<value condition="Control.HasFocus(18240) + !String.IsEmpty(Container(18240).ListItem.Art(thumb))">$INFO[Container(18240).ListItem.Art(thumb)]</value>
+		<value condition="Control.HasFocus(18240)">special://skin/extras/home-images/movie.jpg</value>
+		<value condition="Integer.IsGreater(Container(18210).NumItems,0) + !String.IsEmpty(Container(18210).ListItem.Art(fanart))">$INFO[Container(18210).ListItem.Art(fanart)]</value>
+		<value condition="Integer.IsGreater(Container(18210).NumItems,0) + !String.IsEmpty(Container(18210).ListItem.Art(tvshow.fanart))">$INFO[Container(18210).ListItem.Art(tvshow.fanart)]</value>
+		<value condition="Integer.IsGreater(Container(18210).NumItems,0) + !String.IsEmpty(Container(18210).ListItem.Art(landscape))">$INFO[Container(18210).ListItem.Art(landscape)]</value>
+		<value condition="Integer.IsGreater(Container(18210).NumItems,0) + !String.IsEmpty(Container(18210).ListItem.Art(thumb))">$INFO[Container(18210).ListItem.Art(thumb)]</value>
+		<value condition="Integer.IsGreater(Container(18210).NumItems,0)">special://skin/extras/home-images/movie.jpg</value>
+		<value condition="Integer.IsGreater(Container(18220).NumItems,0) + !String.IsEmpty(Container(18220).ListItem.Art(fanart))">$INFO[Container(18220).ListItem.Art(fanart)]</value>
+		<value condition="Integer.IsGreater(Container(18220).NumItems,0) + !String.IsEmpty(Container(18220).ListItem.Art(tvshow.fanart))">$INFO[Container(18220).ListItem.Art(tvshow.fanart)]</value>
+		<value condition="Integer.IsGreater(Container(18220).NumItems,0) + !String.IsEmpty(Container(18220).ListItem.Art(landscape))">$INFO[Container(18220).ListItem.Art(landscape)]</value>
+		<value condition="Integer.IsGreater(Container(18220).NumItems,0) + !String.IsEmpty(Container(18220).ListItem.Art(thumb))">$INFO[Container(18220).ListItem.Art(thumb)]</value>
+		<value condition="Integer.IsGreater(Container(18220).NumItems,0)">special://skin/extras/home-images/movie.jpg</value>
+		<value condition="Integer.IsGreater(Container(18230).NumItems,0) + !String.IsEmpty(Container(18230).ListItem.Art(fanart))">$INFO[Container(18230).ListItem.Art(fanart)]</value>
+		<value condition="Integer.IsGreater(Container(18230).NumItems,0) + !String.IsEmpty(Container(18230).ListItem.Art(tvshow.fanart))">$INFO[Container(18230).ListItem.Art(tvshow.fanart)]</value>
+		<value condition="Integer.IsGreater(Container(18230).NumItems,0) + !String.IsEmpty(Container(18230).ListItem.Art(landscape))">$INFO[Container(18230).ListItem.Art(landscape)]</value>
+		<value condition="Integer.IsGreater(Container(18230).NumItems,0) + !String.IsEmpty(Container(18230).ListItem.Art(thumb))">$INFO[Container(18230).ListItem.Art(thumb)]</value>
+		<value condition="Integer.IsGreater(Container(18230).NumItems,0)">special://skin/extras/home-images/movie.jpg</value>
+		<value condition="Integer.IsGreater(Container(18240).NumItems,0) + !String.IsEmpty(Container(18240).ListItem.Art(fanart))">$INFO[Container(18240).ListItem.Art(fanart)]</value>
+		<value condition="Integer.IsGreater(Container(18240).NumItems,0) + !String.IsEmpty(Container(18240).ListItem.Art(tvshow.fanart))">$INFO[Container(18240).ListItem.Art(tvshow.fanart)]</value>
+		<value condition="Integer.IsGreater(Container(18240).NumItems,0) + !String.IsEmpty(Container(18240).ListItem.Art(landscape))">$INFO[Container(18240).ListItem.Art(landscape)]</value>
+		<value condition="Integer.IsGreater(Container(18240).NumItems,0) + !String.IsEmpty(Container(18240).ListItem.Art(thumb))">$INFO[Container(18240).ListItem.Art(thumb)]</value>
+		<value condition="Integer.IsGreater(Container(18240).NumItems,0)">special://skin/extras/home-images/movie.jpg</value>
+		<value>special://skin/extras/home-images/movie.jpg</value>
+	</variable>
+	<variable name="CinemaHeroButton">
+		<value condition="Control.HasFocus(18210)">$LOCALIZE[31944]</value>
+		<value condition="Control.HasFocus(18220)">$LOCALIZE[31944]</value>
+		<value condition="Control.HasFocus(18230)">$LOCALIZE[31944]</value>
+		<value condition="Control.HasFocus(18240)">$LOCALIZE[31944]</value>
+		<value condition="Integer.IsGreater(Container(18210).NumItems,0)">$LOCALIZE[31944]</value>
+		<value condition="Integer.IsGreater(Container(18220).NumItems,0)">$LOCALIZE[31944]</value>
+		<value condition="Integer.IsGreater(Container(18230).NumItems,0)">$LOCALIZE[31944]</value>
+		<value condition="Integer.IsGreater(Container(18240).NumItems,0)">$LOCALIZE[31944]</value>
+		<value>$LOCALIZE[31943]</value>
+	</variable>
+	<variable name="CinemaCardArt">
+		<value condition="!String.IsEmpty(ListItem.Art(landscape))">$INFO[ListItem.Art(landscape)]</value>
+		<value condition="!String.IsEmpty(ListItem.Art(thumb))">$INFO[ListItem.Art(thumb)]</value>
+		<value condition="!String.IsEmpty(ListItem.Art(fanart))">$INFO[ListItem.Art(fanart)]</value>
+		<value condition="!String.IsEmpty(ListItem.Art(tvshow.fanart))">$INFO[ListItem.Art(tvshow.fanart)]</value>
+		<value condition="!String.IsEmpty(ListItem.Art(poster))">$INFO[ListItem.Art(poster)]</value>
+		<value>$INFO[ListItem.Icon]</value>
+	</variable>
+	<include name="CinemaMediaCard">
+		<definition>
+			<control type="group">
+				<left>5</left>
+				<top>5</top>
+				<include content="CinemaTileFrame">
+					<param name="active" value="$PARAM[active]" />
+				</include>
+				<control type="image">
+					<left>4</left>
+					<top>4</top>
+					<width>308</width>
+					<height>169</height>
+					<aspectratio>scale</aspectratio>
+					<texture background="true" fallback="DefaultVideo.png">$VAR[CinemaCardArt]</texture>
+				</control>
+				<control type="label">
+					<left>5</left>
+					<top>178</top>
+					<width>307</width>
+					<height>42</height>
+					<align>left</align>
+					<aligny>center</aligny>
+					<font>font25_title</font>
+					<textcolor>white</textcolor>
+					<label>$INFO[ListItem.Label]</label>
+				</control>
+			</control>
+		</definition>
+	</include>
+	<include name="CinemaTileFrame">
+		<definition>
+			<control type="image">
+				<left>0</left>
+				<top>0</top>
+				<width>316</width>
+				<height>177</height>
+				<texture colordiffuse="cinema_surface">colors/white.png</texture>
+			</control>
+			<control type="image">
+				<width>316</width>
+				<height>177</height>
+				<texture colordiffuse="cinema_accent">colors/white.png</texture>
+				<visible>$PARAM[active]</visible>
+			</control>
+		</definition>
+	</include>
+	<include name="CinemaShelf">
+		<definition>
+			<control type="group" id="$PARAM[group_id]">
+				<height>282</height>
+				<visible>Integer.IsGreater(Container($PARAM[list_id]).NumItems,0) | Container($PARAM[list_id]).IsUpdating</visible>
+				<control type="label">
+					<left>0</left>
+					<top>0</top>
+					<width>95%</width>
+					<height>52</height>
+					<align>left</align>
+					<aligny>center</aligny>
+					<font>font32_title</font>
+					<textcolor>white</textcolor>
+					<label>$PARAM[heading]</label>
+				</control>
+				<control type="list" id="$PARAM[list_id]">
+					<top>53</top>
+					<left>0</left>
+					<right>0</right>
+					<height>229</height>
+					<orientation>horizontal</orientation>
+					<scrolltime tween="sine" easing="out">115</scrolltime>
+					<preloaditems>1</preloaditems>
+					<onleft>9000</onleft>
+					<onright>noop</onright>
+					<onback>9000</onback>
+					<itemlayout width="340" height="228">
+						<include content="CinemaMediaCard">
+							<param name="active" value="false" />
+						</include>
+					</itemlayout>
+					<focusedlayout width="340" height="228">
+						<include content="CinemaMediaCard">
+							<param name="active" value="Control.HasFocus($PARAM[list_id])" />
+						</include>
+					</focusedlayout>
+					<content target="videos" limit="12" browse="never">$PARAM[path]</content>
+				</control>
+			</control>
+		</definition>
+	</include>
+	<include name="CinemaShortcut">
+		<definition>
+			<control type="group">
+				<left>4</left>
+				<top>4</top>
+				<control type="image">
+					<left>0</left>
+					<top>0</top>
+					<width>342</width>
+					<height>131</height>
+					<texture colordiffuse="cinema_surface">colors/white.png</texture>
+				</control>
+				<control type="image">
+					<width>5</width>
+					<height>131</height>
+					<texture colordiffuse="cinema_accent">colors/white.png</texture>
+					<visible>$PARAM[active]</visible>
+				</control>
+				<control type="image">
+					<left>22</left>
+					<top>12</top>
+					<width>50</width>
+					<height>50</height>
+					<aspectratio>keep</aspectratio>
+					<texture colordiffuse="cinema_accent">$INFO[ListItem.Icon]</texture>
+				</control>
+				<control type="label">
+					<left>24</left>
+					<top>66</top>
+					<width>300</width>
+					<height>52</height>
+					<align>left</align>
+					<aligny>center</aligny>
+					<font>font27</font>
+					<textcolor>white</textcolor>
+					<label>$INFO[ListItem.Label]</label>
+				</control>
+			</control>
+		</definition>
+	</include>
+	<include name="CinemaHome">
+		<control type="group" id="18000">
+			<defaultcontrol>18100</defaultcontrol>
+			<visible>String.IsEqual(Container(9000).ListItem.Property(id),cinema)</visible>
+			<control type="group">
+				<visible>!Skin.HasSetting(no_fanart)</visible>
+				<control type="image">
+					<left>430</left>
+					<right>0</right>
+					<height>555</height>
+					<aspectratio aligny="center">scale</aspectratio>
+					<texture background="true" fallback="special://skin/extras/home-images/movie.jpg">$VAR[CinemaHeroArt]</texture>
+				</control>
+				<control type="image">
+					<left>430</left>
+					<width>610</width>
+					<height>555</height>
+					<texture>special://skin/extras/cinema/shade-left.png</texture>
+				</control>
+				<control type="image">
+					<left>430</left>
+					<right>0</right>
+					<top>385</top>
+					<height>170</height>
+					<texture>special://skin/extras/cinema/shade-bottom.png</texture>
+				</control>
+			</control>
+			<control type="image">
+				<left>76</left>
+				<top>136</top>
+				<width>38</width>
+				<height>4</height>
+				<texture colordiffuse="cinema_accent">colors/white.png</texture>
+			</control>
+			<control type="label">
+				<left>76</left>
+				<top>151</top>
+				<width>790</width>
+				<height>50</height>
+				<align>left</align>
+				<aligny>center</aligny>
+				<font>font25_title</font>
+				<textcolor>cinema_accent</textcolor>
+				<label>$VAR[CinemaHeroSection]</label>
+			</control>
+			<control type="textbox">
+				<left>72</left>
+				<top>209</top>
+				<width>855</width>
+				<height>152</height>
+				<font>cinema_title</font>
+				<label>$VAR[CinemaHeroTitle]</label>
+			</control>
+			<control type="textbox">
+				<left>76</left>
+				<top>367</top>
+				<width>745</width>
+				<height>74</height>
+				<font>font27</font>
+				<textcolor>white</textcolor>
+				<shadowcolor>black</shadowcolor>
+				<label>$VAR[CinemaHeroPlot]</label>
+			</control>
+			<control type="button" id="18100">
+				<left>76</left>
+				<top>457</top>
+				<width>330</width>
+				<height>68</height>
+				<align>center</align>
+				<font>font25_title</font>
+				<textoffsetx>0</textoffsetx>
+				<textcolor>black</textcolor>
+				<focusedcolor>black</focusedcolor>
+				<texturefocus colordiffuse="cinema_accent">colors/white.png</texturefocus>
+				<texturenofocus colordiffuse="white">colors/white.png</texturenofocus>
+				<label>$VAR[CinemaHeroButton]</label>
+				<onup>9000</onup>
+				<onleft>9000</onleft>
+				<onright>18200</onright>
+				<ondown>18200</ondown>
+				<onback>9000</onback>
+				<onclick condition="Integer.IsGreater(Container(18210).NumItems,0)">SetFocus(18210)</onclick>
+				<onclick condition="!Integer.IsGreater(Container(18210).NumItems,0) + Integer.IsGreater(Container(18220).NumItems,0)">SetFocus(18220)</onclick>
+				<onclick condition="!Integer.IsGreater(Container(18210).NumItems,0) + !Integer.IsGreater(Container(18220).NumItems,0) + Integer.IsGreater(Container(18230).NumItems,0)">SetFocus(18230)</onclick>
+				<onclick condition="!Integer.IsGreater(Container(18210).NumItems,0) + !Integer.IsGreater(Container(18220).NumItems,0) + !Integer.IsGreater(Container(18230).NumItems,0) + Integer.IsGreater(Container(18240).NumItems,0)">SetFocus(18240)</onclick>
+				<onclick condition="!Integer.IsGreater(Container(18210).NumItems,0) + !Integer.IsGreater(Container(18220).NumItems,0) + !Integer.IsGreater(Container(18230).NumItems,0) + !Integer.IsGreater(Container(18240).NumItems,0)">ActivateWindow(Videos,addons://sources/video/,return)</onclick>
+			</control>
+			<control type="grouplist" id="18200">
+				<left>72</left>
+				<right>60</right>
+				<top>560</top>
+				<bottom>16</bottom>
+				<orientation>vertical</orientation>
+				<itemgap>10</itemgap>
+				<scrolltime tween="sine" easing="out">125</scrolltime>
+				<onup>18100</onup>
+				<ondown>9000</ondown>
+				<onback>9000</onback>
+				<include content="CinemaShelf" condition="Library.HasContent(movies)">
+					<param name="list_id" value="18210" />
+					<param name="group_id" value="18211" />
+					<param name="heading" value="$LOCALIZE[31947]" />
+					<param name="path" value="special://skin/playlists/inprogress_movies.xsp" />
+				</include>
+				<include content="CinemaShelf" condition="Library.HasContent(tvshows)">
+					<param name="list_id" value="18220" />
+					<param name="group_id" value="18221" />
+					<param name="heading" value="$LOCALIZE[31950]" />
+					<param name="path" value="special://skin/playlists/cinema_resume_episodes.xsp" />
+				</include>
+				<include content="CinemaShelf" condition="Library.HasContent(movies)">
+					<param name="list_id" value="18230" />
+					<param name="group_id" value="18231" />
+					<param name="heading" value="$LOCALIZE[31948]" />
+					<param name="path" value="videodb://recentlyaddedmovies/" />
+				</include>
+				<include content="CinemaShelf" condition="Library.HasContent(tvshows)">
+					<param name="list_id" value="18240" />
+					<param name="group_id" value="18241" />
+					<param name="heading" value="$LOCALIZE[31949]" />
+					<param name="path" value="videodb://recentlyaddedepisodes/" />
+				</include>
+				<control type="group" id="18251">
+					<height>208</height>
+					<control type="label">
+						<left>0</left>
+						<top>0</top>
+						<width>940</width>
+						<height>52</height>
+						<align>left</align>
+						<aligny>center</aligny>
+						<font>font32_title</font>
+						<textcolor>white</textcolor>
+						<label>$LOCALIZE[31945]</label>
+					</control>
+					<control type="list" id="18250">
+						<top>54</top>
+						<height>145</height>
+						<right>0</right>
+						<orientation>horizontal</orientation>
+						<scrolltime>110</scrolltime>
+						<onleft>9000</onleft>
+						<onright>noop</onright>
+						<onback>9000</onback>
+						<itemlayout width="366" height="144">
+							<include content="CinemaShortcut">
+								<param name="active" value="false" />
+							</include>
+						</itemlayout>
+						<focusedlayout width="366" height="144">
+							<include content="CinemaShortcut">
+								<param name="active" value="Control.HasFocus(18250)" />
+							</include>
+						</focusedlayout>
+						<content>
+							<item>
+								<label>$LOCALIZE[1037]</label>
+								<icon>icons/sidemenu/addons.png</icon>
+								<onclick>ActivateWindow(Videos,addons://sources/video/,return)</onclick>
+							</item>
+							<item>
+								<label>$LOCALIZE[31946]</label>
+								<icon>icons/sidemenu/videos.png</icon>
+								<onclick>ActivateWindow(Videos,sources://video/,return)</onclick>
+							</item>
+							<item>
+								<label>$LOCALIZE[10134]</label>
+								<icon>icons/sidemenu/favourites.png</icon>
+								<onclick>ActivateWindow(favouritesbrowser)</onclick>
+							</item>
+							<item>
+								<label>$LOCALIZE[24001]</label>
+								<icon>icons/sidemenu/manage.png</icon>
+								<onclick>ActivateWindow(addonbrowser)</onclick>
+							</item>
+						</content>
+					</control>
+				</control>
+				<include content="CinemaShelf">
+					<param name="list_id" value="18260" />
+					<param name="group_id" value="18261" />
+					<param name="heading" value="$LOCALIZE[1037]" />
+					<param name="path" value="addons://sources/video/" />
+				</include>
+			</control>
+		</control>
+	</include>
+	<include name="CinemaUtility">
+		<param name="visible">true</param>
+		<definition>
+			<control type="radiobutton" id="$PARAM[id]">
+				<width>58</width>
+				<height>60</height>
+				<font />
+				<label>$PARAM[label]</label>
+				<onclick>$PARAM[action]</onclick>
+				<visible>$PARAM[visible]</visible>
+				<texturefocus border="14" colordiffuse="button_focus">buttons/button-fo.png</texturefocus>
+				<texturenofocus />
+				<radioposx>15</radioposx>
+				<radioposy>0</radioposy>
+				<radiowidth>28</radiowidth>
+				<radioheight>28</radioheight>
+				<textureradioofffocus>$PARAM[icon]</textureradioofffocus>
+				<textureradioonnofocus>$PARAM[icon]</textureradioonnofocus>
+				<textureradiooffnofocus colordiffuse="grey">$PARAM[icon]</textureradiooffnofocus>
+				<textureradioonfocus>$PARAM[icon]</textureradioonfocus>
+			</control>
+		</definition>
+	</include>
+</includes>
