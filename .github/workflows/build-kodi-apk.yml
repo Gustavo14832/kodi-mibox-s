@@ -34,7 +34,7 @@ on:
       create_release:
         description: 'Publish as GitHub Release'
         required: true
-        default: 'true'
+        default: 'false'
         type: choice
         options:
           - 'true'
@@ -313,47 +313,13 @@ jobs:
 
           echo "✅ CMake build files generated in $BUILD_DIR"
 
-      - name: Setup permanent signing keystore
+      - name: Prepare temporary test signing key
         run: |
           set -euo pipefail
-          mkdir -p ~/.android
-          KEYSTORE_FILE="${{ github.workspace }}/tools/android/packaging/mibox-release.keystore"
-          if [ ! -f "$KEYSTORE_FILE" ]; then
-            echo "🔑 Generating new permanent release keystore..."
-            keytool -genkey -v \
-              -keystore "$KEYSTORE_FILE" \
-              -alias mibox \
-              -keyalg RSA -keysize 2048 \
-              -validity 10000 \
-              -storepass android \
-              -keypass android \
-              -dname "CN=Kodi MiBox S, OU=Release, O=Gustavo14832, L=Brazil, ST=Brazil, C=BR" \
-              > /dev/null 2>&1
-
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add "$KEYSTORE_FILE"
-            git commit -m "ci: persist permanent release keystore for future updates"
-            git push origin Omega || true
-            echo "✅ Permanent keystore saved and committed to repository!"
-          else
-            echo "✅ Using existing permanent release keystore from repository"
-          fi
-
-          # Garantir que debug.keystore tenha a chave com alias androiddebugkey para o Gradle
-          rm -f ~/.android/debug.keystore
-          keytool -genkey -v \
-            -keystore ~/.android/debug.keystore \
-            -alias androiddebugkey \
-            -keyalg RSA -keysize 2048 \
-            -validity 10000 \
-            -storepass android \
-            -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US" \
-            > /dev/null 2>&1
-
-          cp -f "$KEYSTORE_FILE" ~/.android/kodi.keystore
-          echo "✅ Keystores installed"
+          umask 077
+          keytool -genkeypair -keystore "$RUNNER_TEMP/kodi-test.jks" \
+            -storetype JKS -storepass android -keypass android -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 -validity 30 -dname "CN=Kodi MiBox local test"
 
       - name: Build Kodi
         run: |
@@ -363,141 +329,79 @@ jobs:
           make -C "$BUILD_DIR" -j$(nproc)
           echo "✅ Kodi binaries compiled"
 
-      - name: Package APK (Ethernet Edition)
+      - name: Package Kodi for the selected ABI
         env:
-          KODI_ANDROID_STORE_FILE: /home/runner/.android/kodi.keystore
-          KODI_ANDROID_KEY_ALIAS: mibox
+          KODI_ANDROID_STORE_FILE: ${{ runner.temp }}/kodi-test.jks
+          KODI_ANDROID_KEY_ALIAS: androiddebugkey
           KODI_ANDROID_STORE_PASSWORD: android
           KODI_ANDROID_KEY_PASSWORD: android
         run: |
           set -euo pipefail
-          BUILD_DIR=$HOME/kodi-build
-          KODI_SRC=$HOME/kodi
-          cd "$KODI_SRC"
-          echo "📦 Packaging Ethernet Edition APK..."
-          make -C "$BUILD_DIR" apk
-          echo "✅ Ethernet Edition APK packaged"
+          make -C "$HOME/kodi-build" apk
 
-      - name: Sign and zipalign APK (Ethernet Edition)
-        run: |
-          set -euo pipefail
-          BUILD_DIR=$HOME/kodi-build
-          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          ABI="${{ steps.abi.outputs.value }}"
-          RAW_APK=$(find "$BUILD_DIR" -name "*.apk" 2>/dev/null | grep -v ".gradle" | head -1)
-
-          mkdir -p /tmp/release_apks
-          ALIGNED="/tmp/aligned-eth.apk"
-          OUT="/tmp/release_apks/Kodi-MiBox-S-Omega-Ethernet-${ABI}.apk"
-          OUT_COMPAT="/tmp/release_apks/Kodi-MiBox-S-Omega-${ABI}.apk"
-
-          rm -f "$ALIGNED" "$OUT" "$OUT_COMPAT"
-          "$BUILD_TOOLS/zipalign" -f -v 4 "$RAW_APK" "$ALIGNED"
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks ~/.android/kodi.keystore \
-            --ks-key-alias mibox \
-            --ks-pass pass:android \
-            --key-pass pass:android \
-            --out "$OUT" \
-            "$ALIGNED"
-
-          "$BUILD_TOOLS/apksigner" verify --verbose "$OUT"
-          cp -f "$OUT" "$OUT_COMPAT"
-          echo "✅ Signed Ethernet APK: $(ls -lh $OUT)"
-
-      - name: Package APK (WiFi 5/6 Edition)
+      - name: Prepare one APK
+        id: output
         env:
-          KODI_ANDROID_STORE_FILE: /home/runner/.android/kodi.keystore
-          KODI_ANDROID_KEY_ALIAS: mibox
-          KODI_ANDROID_STORE_PASSWORD: android
-          KODI_ANDROID_KEY_PASSWORD: android
+          APK_BASENAME: ${{ inputs.apk_filename || 'Kodi-MiBox-S-Omega' }}
+          ABI: ${{ steps.abi.outputs.value }}
+          PUBLISH: ${{ inputs.create_release }}
         run: |
           set -euo pipefail
-          BUILD_DIR=$HOME/kodi-build
-          PKG_DIR="$BUILD_DIR/tools/android/packaging"
+          [[ "$APK_BASENAME" =~ ^[[:alnum:]_-][[:alnum:]_.-]*$ ]]
+          raw="$HOME/kodi-build/tools/android/packaging/xbmc/build/outputs/apk/release/xbmc-release.apk"
+          variant="-teste"
+          if [[ "$PUBLISH" == true ]]; then variant=""; fi
+          mkdir -p "$RUNNER_TEMP/kodi-apk"
+          out="$RUNNER_TEMP/kodi-apk/${APK_BASENAME}-${ABI}${variant}.apk"
+          cp "$raw" "$out"
+          echo "path=$out" >> "$GITHUB_OUTPUT"
 
-          echo "⚙️ Applying WiFi 5/6 network & buffer tuning..."
-          for f in "$PKG_DIR/xbmc/assets/system/settings/settings.xml" \
-                   "$PKG_DIR/assets/system/settings/settings.xml" \
-                   "$HOME/kodi/system/settings/settings.xml"; do
-            if [ -f "$f" ]; then
-              sed -i '/<setting id="filecache.buffermode"/,/<\/setting>/ s|<default>2</default>|<default>1</default>|' "$f"
-              sed -i '/<setting id="filecache.memorysize"/,/<\/setting>/ s|<default>64</default>|<default>96</default>|' "$f"
-              sed -i '/<setting id="filecache.readfactor"/,/<\/setting>/ s|<default>2000</default>|<default>3500</default>|' "$f"
-              sed -i '/<setting id="filecache.chunksize"/,/<\/setting>/ s|<default>262144</default>|<default>524288</default>|' "$f"
-              echo "Updated $f to WiFi profile"
-            fi
-          done
-
-          echo "📦 Packaging WiFi 5/6 Edition APK with Gradle..."
-          cd "$PKG_DIR"
-          ANDROID_HOME="$ANDROID_HOME" ./gradlew assembleRelease
-          echo "✅ WiFi 5/6 Edition APK packaged"
-
-      - name: Sign and zipalign APK (WiFi 5/6 Edition)
+      - name: Sign an explicitly requested release
+        if: inputs.create_release == 'true'
+        env:
+          STORE_B64: ${{ secrets.MIBOX_KEYSTORE_BASE64 }}
+          KEY_ALIAS: ${{ secrets.MIBOX_KEY_ALIAS }}
+          STORE_PASS: ${{ secrets.MIBOX_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.MIBOX_KEY_PASSWORD }}
+          APK: ${{ steps.output.outputs.path }}
         run: |
           set -euo pipefail
-          BUILD_DIR=$HOME/kodi-build
-          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
-          ABI="${{ steps.abi.outputs.value }}"
-          RAW_APK="$BUILD_DIR/tools/android/packaging/xbmc/build/outputs/apk/release/xbmc-release.apk"
+          : "${STORE_B64:?Configure MIBOX_KEYSTORE_BASE64 for release signing}"
+          : "${KEY_ALIAS:?Configure MIBOX_KEY_ALIAS for release signing}"
+          : "${STORE_PASS:?Configure MIBOX_STORE_PASSWORD for release signing}"
+          : "${KEY_PASS:?Configure MIBOX_KEY_PASSWORD for release signing}"
+          umask 077
+          store="$RUNNER_TEMP/kodi-release-store"
+          trap 'rm -f -- "$store"' EXIT
+          printf '%s' "$STORE_B64" | base64 --decode > "$store"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" sign --ks "$store" \
+            --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS "$APK"
 
-          ALIGNED="/tmp/aligned-wifi.apk"
-          OUT="/tmp/release_apks/Kodi-MiBox-S-Omega-WiFi-${ABI}.apk"
+      - name: Verify the finished APK
+        env:
+          APK: ${{ steps.output.outputs.path }}
+          ABI: ${{ steps.abi.outputs.value }}
+        run: |
+          set -euo pipefail
+          "$ANDROID_HOME/build-tools/34.0.0/zipalign" -c 4 "$APK"
+          "$ANDROID_HOME/build-tools/34.0.0/apksigner" verify --verbose "$APK"
+          python3 "$HOME/kodi/tools/android/packaging/verify-apk.py" "$APK" "$ABI" kodi
 
-          rm -f "$ALIGNED" "$OUT"
-          "$BUILD_TOOLS/zipalign" -f -v 4 "$RAW_APK" "$ALIGNED"
-          "$BUILD_TOOLS/apksigner" sign \
-            --ks ~/.android/kodi.keystore \
-            --ks-key-alias mibox \
-            --ks-pass pass:android \
-            --key-pass pass:android \
-            --out "$OUT" \
-            "$ALIGNED"
-
-          "$BUILD_TOOLS/apksigner" verify --verbose "$OUT"
-          echo "✅ Signed WiFi APK: $(ls -lh $OUT)"
-
-      - name: Upload APKs as artifacts
+      - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: Kodi-MiBox-S-Omega-APKs
-          path: /tmp/release_apks/*.apk
+          name: Kodi-MiBox-S-Omega-${{ steps.abi.outputs.value }}
+          path: ${{ steps.output.outputs.path }}
+          if-no-files-found: error
           retention-days: 30
 
       - name: Publish GitHub Release
-        if: github.event.inputs.create_release != 'false'
+        if: inputs.create_release == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: mibox-s-build-${{ github.run_number }}
-          name: "Kodi 21.3.5 Omega MiBox S (Build #${{ github.run_number }})"
+          name: "Kodi MiBox S · Build ${{ github.run_number }}"
           body: |
-            ## 🚀 Kodi 21.3.5 (Omega) - Xiaomi TV Box S Custom Build
-
-            ### 📦 Edições Disponíveis para Download:
-            1. **`Kodi-MiBox-S-Omega-Ethernet-armeabi-v7a.apk`** — Para cabo de rede USB Ethernet (Buffer 64 MB, ReadFactor 20x, Chunk 256 KB, Modo 2). *(Idêntico ao `Kodi-MiBox-S-Omega-armeabi-v7a.apk`)*
-            2. **`Kodi-MiBox-S-Omega-WiFi-armeabi-v7a.apk`** — Para Wi-Fi 5/6 AC/AX 5GHz (Buffer 96 MB, ReadFactor 35x, Chunk 512 KB, Modo 1 para toda a rede).
-
-            ---
-
-            ### ⚙️ Novidades Exclusivas Desta Versão (21.3.5):
-
-            #### 1. 🎬 Correções Críticas de Vídeo, Demux e Qualidade de Imagem:
-            - **Remoção do Pós-Processamento CPU Forçado (`CVideoSettings::m_PostProcess = false`):** Removido o filtro automático `libpostproc` (`ha:128:7,va,dr`) em streams por software que embaçava a imagem e elevava o uso da CPU Cortex-A55.
-            - **Escalonamento GPU Otimizado (`VS_SCALINGMETHOD_SPLINE36_FAST` + `videoplayer.hqscalers = 20`):** Substituído o shader multi-pass `SPLINE36` contínuo por `SPLINE36_FAST` ativo apenas quando há upscaling relevante (>=20%), eliminando overhead de FBO na GPU Mali-G310 V2 em vídeos 1080p/4K nativos sem perda de nitidez em conteúdos <=720p.
-            - **Remoção do Probe Limitado no `CDVDDemuxFFmpeg`:** Removida a restrição artificial que forçava `probesize=131072`, `analyzeduration=500000` e `AVFMT_FLAG_NOBUFFER` para qualquer stream HTTP não-seekable, restaurando detecção completa de faixas de áudio/legenda, HDR e eliminando micro-engasgos por jitter de rede.
-            - **Seleção Automática Real de Áudio e Legendas PT-BR (`VideoPlayer`):** Adicionado fallback automático bidirecional entre `pob` ("Portuguese (Brazil)") e `por`/`pt` em `PredicateAudioFilter`, `PredicateSubtitleFilter`, `PredicateSubtitlePriority` e `AdaptForcedSubtitles()`, mantendo prioridade para `pob` exato quando disponível.
-
-            #### 2. ⚡ Fluidez da Interface TV, Android 14 e Economia de RAM (2 GB):
-            - **Navegação D-Pad Instantânea (`Home.xml` / `Includes_Home.xml`):** Reduzido `scrolltime` de listas/menus de `500 ms` para `140–150 ms`, animações de zoom ao focar de `200 ms` para `80 ms`, e desativado o decode oculto do controle `multiimage` de fanart quando `bg_overlay` está transparente (`00000000`). Também corrigida a condição de visibilidade do aviso de biblioteca vazia para considerar `Container(5090)`.
-            - **Decodificação JPEG Reduzida em Memória (`PR #29995`):** `CTextureCacheJob` e `CFFmpegImage` agora leem dimensões no cabeçalho SOF JPEG e usam `lowres` do FFmpeg dentro do limite de `imageres`/`fanartres`, evitando picos de memória RAM em capas/fanarts 4K+.
-            - **Dirty Regions & Smart Redraw (`advancedsettings.xml` + 7 PRs do `guilib`):** Limpeza de tags inexistentes (`<packagecache>`, `<video><deband>`) e arquivo órfão `userdata/advancedsettings.xml`; ativado `<gui><smartredraw>true</smartredraw></gui>` junto aos backports do Kodi 22 (`PR #29971`, `#29972`, `#30052`, `#30088`, `#30400`, `#30419`, `#30439`).
-            - **Correções Android 14 / Google TV:** Desativado `android:enableOnBackInvokedCallback="false"` (`PR #29310`) para impedir que o botão Voltar feche o app; corrigido handoff de foco `Splash -> Main` (`PR #29443`); proteção contra crash em ícones adaptativos sem dimensões intrínsecas (`PR #29456`); preservação do modo desktop atual em `CWinSystemAndroid::UpdateResolutions` (`PR #30496`).
-
-            #### 3. 🔊 Estabilidade de Áudio, Sincronia A/V e MediaCodec (Backports Kodi 22 Piers):
-            - **Sem Cortes Falsos no `AESinkAUDIOTRACK` (`PR #30739`):** Introduzido `m_stuckIndicator` para que `GetDelay()` não incremente `m_stuckCounter` sem escrita real de pacotes, evitando reaberturas e cortes de áudio.
-            - **Início Audível e Sincronia Passthrough RAW (`PR #29498`, `#29984`, `#29991`, `#30490`, `#30724`, `#30737`):** Estima atraso inicial em passthrough RAW (`GetRawStartupDelay()`), consulta atraso do sink quando pacotes RAW são descartados para sync, descarta buffers RAW/transcode antigos ao pausar (`TrueHD`/`DTS-HD`), e mantém áudio inicial audível até `500 ms` sincronizando suavemente pelo relógio do player em PCM.
-            - **Estabilidade MediaCodec, MPEG-TS, Rede HTTP/2 e Seek (`PR #28539`, `#28628`, `#28967`, `#29062`, `#29078`, `#29452`, `#29993`, `#30059`, `#30134`, `#30283`, `#30413`):** Mutex entre `ReleaseOutputBuffer` e `MediaCodec::flush()` + invalidação de buffers; reset de contexto SPS/PPS em `BitstreamConverter`; preservação de `changes` e `DMX_SPECIALID_STREAMCHANGE` em seek MPEG-TS; detecção HDR PQ corrigida por função de transferência; encerramento abortável em troca de taxa de atualização (`SendMsgAbortable`); eliminação de espera de 200 ms em HTTP/2 no `CurlFile` (`timeout == 0`) + retry em `CURLE_SEND_ERROR`; fim do replay de seek no EOF no `FileCache`.
-          files: /tmp/release_apks/*.apk
-          draft: false
-          prerelease: false
+            APK integrado para Xiaomi TV Box S (3ª geração), arquitetura ${{ steps.abi.outputs.value }}.
+            Inclui o InputStream Adaptive e o perfil de reprodução em 1080p.
+          files: ${{ steps.output.outputs.path }}

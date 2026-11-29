@@ -14,6 +14,11 @@
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "utils/log.h"
 
+extern "C"
+{
+#include <libavutil/pixdesc.h>
+}
+
 #include <memory>
 #include <tuple>
 #include <type_traits>
@@ -167,9 +172,9 @@ bool CDVDDemuxClient::ParsePacket(DemuxPacket* pkt)
     constexpr auto codecParDeleter = [](AVCodecParameters* p) { avcodec_parameters_free(&p); };
     auto codecPar = std::unique_ptr<AVCodecParameters, decltype(codecParDeleter)>(
         avcodec_parameters_alloc(), codecParDeleter);
-    int ret = avcodec_parameters_from_context(codecPar.get(), stream->m_context);
-    if (ret < 0)
+    if (!codecPar || avcodec_parameters_from_context(codecPar.get(), stream->m_context) < 0)
     {
+      av_packet_free(&avpkt);
       CLog::LogF(LOGERROR, "avcodec_parameters_from_context failed");
       return false;
     }
@@ -253,6 +258,14 @@ bool CDVDDemuxClient::ParsePacket(DemuxPacket* pkt)
       case STREAM_VIDEO:
       {
         CDemuxStreamClientInternalTpl<CDemuxStreamVideo>* stv = static_cast<CDemuxStreamClientInternalTpl<CDemuxStreamVideo>*>(st);
+        const auto* format =
+            av_pix_fmt_desc_get(static_cast<AVPixelFormat>(stream->m_parser->format));
+        if (format && format->nb_components && format->comp[0].depth != stv->bitDepth)
+        {
+          stv->bitDepth = format->comp[0].depth;
+          ++stv->changes;
+          stv->disabled = false;
+        }
         if (stream->m_parser->width != stv->iWidth && stream->m_parser->width != 0)
         {
           CLog::Log(LOGDEBUG, "CDVDDemuxClient::ParsePacket - ({}) width changed from {} to {}",
@@ -484,6 +497,10 @@ void CDVDDemuxClient::SetStreamProps(CDemuxStream *stream, std::map<int, std::sh
     {
       streamVideo->extraData = source->extraData;
     }
+    if (source->bitDepth > 0)
+      streamVideo->bitDepth = source->bitDepth;
+    streamVideo->hdr_type = source->hdr_type;
+    streamVideo->dovi = source->dovi;
     streamVideo->colorPrimaries = source->colorPrimaries;
     streamVideo->colorRange = source->colorRange;
     streamVideo->colorSpace = source->colorSpace;

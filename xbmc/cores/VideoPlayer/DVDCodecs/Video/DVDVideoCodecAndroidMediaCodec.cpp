@@ -39,7 +39,7 @@
 #include "platform/android/activity/XBMCApp.h"
 
 #include <algorithm>
-#include <array>
+#include <cstdint>
 #include <cmath>
 #include <cassert>
 #include <memory>
@@ -59,6 +59,7 @@
 #include <androidjni/Surface.h>
 #include <androidjni/SurfaceTexture.h>
 #include <androidjni/UUID.h>
+#include <androidjni/jutils-details.hpp>
 
 using namespace KODI::MESSAGING;
 
@@ -341,11 +342,137 @@ bool CDVDVideoCodecAndroidMediaCodec::Register()
   return true;
 }
 
+namespace
+{
+using Profile = CJNIMediaCodecInfoCodecProfileLevel;
+using Caps = CJNIMediaCodecInfoCodecCapabilities;
+
+int Av1MainDepth(int depth, const uint8_t* data, size_t size)
+{
+  // An ISO AV1 configuration record has marker=1, version=1. Raw OBUs do not.
+  if (data && size >= 4 && data[0] == 0x81 && (data[1] >> 5) == 0)
+  {
+    if (data[2] & 0x20)
+      return 12;
+    return (data[2] & 0x40) ? 10 : 8;
+  }
+  return depth;
+}
+
+bool MatchesProfile(const std::string& mime, int requested, int advertised)
+{
+  if (requested == advertised)
+    return true;
+  if (advertised == 0)
+    return false;
+  if (mime == "video/hevc" && requested == Profile::HEVCProfileMain10)
+    return advertised == Profile::HEVCProfileMain10HDR10 ||
+           advertised == Profile::HEVCProfileMain10HDR10Plus;
+  if (mime == "video/x-vnd.on2.vp9" && requested == Profile::VP9Profile2)
+    return advertised == Profile::VP9Profile2HDR || advertised == Profile::VP9Profile2HDR10Plus;
+  if (mime == "video/av01" && requested == Profile::AV1ProfileMain10)
+    return advertised == Profile::AV1ProfileMain10HDR10 ||
+           advertised == Profile::AV1ProfileMain10HDR10Plus;
+  return false;
+}
+
+struct DecoderCandidate
+{
+  std::string name;
+  std::string mime;
+  bool hardware;
+  bool legacySecureName;
+};
+
+std::vector<DecoderCandidate> FindDecoderCandidates(const CDVDStreamInfo& hints,
+                                                    const std::string& mime,
+                                                    int profile,
+                                                    bool secure)
+{
+  std::vector<DecoderCandidate> candidates;
+  auto infos = CJNIMediaCodecList(secure ? CJNIMediaCodecList::ALL_CODECS
+                                        : CJNIMediaCodecList::REGULAR_CODECS).getCodecInfos();
+  std::vector<std::string> registeredNames;
+  if (secure)
+    for (const auto& info : infos)
+      registeredNames.emplace_back(info.getName());
+  for (const auto& info : infos)
+  {
+    if (info.isEncoder())
+      continue;
+    auto name = info.getName();
+    if (!CServiceBroker::GetDecoderFilterManager()->isValid(name, hints))
+      continue;
+
+    // Query capabilities only for a MIME type the decoder actually advertises.
+    const auto types = info.getSupportedTypes();
+    const auto type = std::find_if(types.begin(), types.end(), [&](const std::string& supported)
+    {
+      return StringUtils::EqualsNoCase(supported, mime) ||
+             (mime == "video/wvc1" && StringUtils::EqualsNoCase(supported, "video/vc1"));
+    });
+    if (type == types.end())
+      continue;
+    auto caps = info.getCapabilitiesForType(*type);
+    if (xbmc_jnienv()->ExceptionCheck() || !caps)
+    {
+      xbmc_jnienv()->ExceptionClear();
+      continue;
+    }
+    if (caps.isFeatureRequired(Caps::FEATURE_TunneledPlayback))
+      continue;
+    const bool secureOnly = StringUtils::EndsWithNoCase(name, ".secure") ||
+                            caps.isFeatureRequired(Caps::FEATURE_SecurePlayback);
+    if (!secure && secureOnly)
+      continue;
+
+    const bool legacySecureName =
+        secure && !secureOnly && !caps.isFeatureSupported(Caps::FEATURE_SecurePlayback);
+    if (legacySecureName)
+    {
+      name += ".secure";
+      // An explicitly listed component has its own filter and capabilities.
+      if (std::find(registeredNames.begin(), registeredNames.end(), name) != registeredNames.end())
+        continue;
+    }
+
+    if (profile)
+    {
+      const auto levels = caps.profileLevels();
+      if (std::none_of(levels.begin(), levels.end(), [&](const auto& level)
+                       { return MatchesProfile(mime, profile, level.profile()); }))
+        continue;
+    }
+    // Before API 29 the public API has no hardware classification. Preserve
+    // the platform order there, with the existing user-controlled filters.
+    bool hardware = true;
+    if (CJNIBase::GetSDKVersion() >= 29)
+    {
+      hardware = jni::call_method<jboolean>(info.get_raw(), "isHardwareAccelerated", "()Z");
+      if (xbmc_jnienv()->ExceptionCheck())
+      {
+        xbmc_jnienv()->ExceptionClear();
+        hardware = false;
+      }
+    }
+    candidates.push_back({std::move(name), *type, hardware, legacySecureName});
+  }
+  std::stable_sort(candidates.begin(), candidates.end(), [](const auto& a, const auto& b)
+  {
+    if (a.legacySecureName != b.legacySecureName)
+      return !a.legacySecureName;
+    return a.hardware > b.hardware;
+  });
+  return candidates;
+}
+} // namespace
+
 std::atomic<bool> CDVDVideoCodecAndroidMediaCodec::m_InstanceGuard(false);
 
 bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptions &options)
 {
-  std::vector<CJNIMediaCodecInfo> codecInfos;
+  std::vector<DecoderCandidate> candidates;
+  bool hardwareDecoder = true;
   int profile(0);
   CJNIUUID uuid(0, 0);
 
@@ -359,7 +486,7 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
   m_needSecureDecoder = false;
 
   // mediacodec crashes with null size. Trap this...
-  if (!hints.width || !hints.height)
+  if (hints.width <= 0 || hints.height <= 0)
   {
     CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec::Open - {}", "null size, cannot handle");
     goto FAIL;
@@ -441,8 +568,6 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
       m_formatname = "amc-vp9";
       m_hints.extradata = {};
       break;
-    case AV_CODEC_ID_AVS:
-    case AV_CODEC_ID_CAVS:
     case AV_CODEC_ID_H264:
       switch (m_hints.profile)
       {
@@ -680,8 +805,8 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
 
       if (seq_offset)
       {
-        hints.extradata = FFmpegExtraData(hints.extradata.GetData() + seq_offset,
-                                          hints.extradata.GetSize() - seq_offset);
+        m_hints.extradata = FFmpegExtraData(hints.extradata.GetData() + seq_offset,
+                                            hints.extradata.GetSize() - seq_offset);
       }
 
       m_mime = "video/wvc1";
@@ -690,11 +815,25 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
     }
     case AV_CODEC_ID_AV1:
     {
-      switch (m_hints.profile)
+      int av1Profile = m_hints.profile;
+      const auto* config = m_hints.extradata.GetData();
+      if (av1Profile == FF_PROFILE_UNKNOWN && config && m_hints.extradata.GetSize() >= 4 &&
+          config[0] == 0x81)
+        av1Profile = config[1] >> 5;
+      switch (av1Profile)
       {
         case FF_PROFILE_AV1_MAIN:
-          profile = CJNIMediaCodecInfoCodecProfileLevel::AV1ProfileMain8;
+        {
+          const int depth = Av1MainDepth(m_hints.bitdepth, m_hints.extradata.GetData(),
+                                         m_hints.extradata.GetSize());
+          if (depth > 10)
+            goto FAIL;
+          if (depth == 8)
+            profile = Profile::AV1ProfileMain8;
+          else if (depth == 10)
+            profile = Profile::AV1ProfileMain10;
           break;
+        }
         case FF_PROFILE_AV1_HIGH:
         case FF_PROFILE_AV1_PROFESSIONAL:
           goto FAIL;
@@ -758,11 +897,21 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
                 m_hints.cryptoSession->keySystem);
       goto FAIL;
     }
-    CJNIMediaCrypto crypto(uuid, std::vector<char>(m_hints.cryptoSession->sessionId.begin(),
-                                                   m_hints.cryptoSession->sessionId.end()));
+    m_crypto = new CJNIMediaCrypto(uuid, std::vector<char>(m_hints.cryptoSession->sessionId.begin(),
+                                                       m_hints.cryptoSession->sessionId.end()));
+    if (xbmc_jnienv()->ExceptionCheck() || !*m_crypto)
+    {
+      xbmc_jnienv()->ExceptionClear();
+      goto FAIL;
+    }
     m_needSecureDecoder =
-        crypto.requiresSecureDecoderComponent(m_mime) &&
+        m_crypto->requiresSecureDecoderComponent(m_mime) &&
         (m_hints.cryptoSession->flags & DemuxCryptoSession::FLAG_SECURE_DECODER) != 0;
+    if (xbmc_jnienv()->ExceptionCheck())
+    {
+      xbmc_jnienv()->ExceptionClear();
+      goto FAIL;
+    }
 
     CLog::Log(
         LOGINFO,
@@ -770,137 +919,9 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
         m_needSecureDecoder ? "true" : "false", m_hints.cryptoSession->flags);
   }
 
-  m_codec = nullptr;
-  codecInfos = CJNIMediaCodecList(CJNIMediaCodecList::REGULAR_CODECS).getCodecInfos();
-
-  for (const CJNIMediaCodecInfo& codec_info : codecInfos)
-  {
-    if (codec_info.isEncoder())
-      continue;
-
-    m_codecname = codec_info.getName();
-    if (!CServiceBroker::GetDecoderFilterManager()->isValid(m_codecname, m_hints))
-      continue;
-
-    CLog::Log(LOGINFO, "CDVDVideoCodecAndroidMediaCodec::Open Testing codec: {}", m_codecname);
-
-    CJNIMediaCodecInfoCodecCapabilities codec_caps = codec_info.getCapabilitiesForType(m_mime);
-    if (xbmc_jnienv()->ExceptionCheck())
-    {
-      // Unsupported type?
-      xbmc_jnienv()->ExceptionDescribe();
-      xbmc_jnienv()->ExceptionClear();
-
-      if (m_mime == "video/wvc1")
-      {
-        // There is some confusion for video/VC1 vs. video/wvc1 especially on Sony devices, while
-        // IANA defines VC-1 as video/vc1, Android API defines it as video/wvc1 - be nice and test it
-        const bool isVC1 = StringUtils::Contains(m_codecname, "vc1", true);
-        if (!isVC1)
-          continue;
-
-        const std::array<const std::string, 2> mimes = {"video/VC1", "video/vc1"};
-        bool success = false;
-        for (const auto& v : mimes)
-        {
-          codec_caps = codec_info.getCapabilitiesForType(v);
-          if (xbmc_jnienv()->ExceptionCheck())
-          {
-            xbmc_jnienv()->ExceptionDescribe();
-            xbmc_jnienv()->ExceptionClear();
-          }
-          else
-          {
-            m_mime = v;
-            CLog::Log(LOGDEBUG, "Succesfully replaced VC1 mime type to {}", m_mime);
-            success = true;
-            break;
-          }
-        }
-        if (!success)
-          continue;
-      }
-      else
-      {
-        continue;
-      }
-    }
-
-    bool codecIsSecure(
-        m_codecname.find(".secure") != std::string::npos ||
-        codec_caps.isFeatureSupported(CJNIMediaCodecInfoCodecCapabilities::FEATURE_SecurePlayback));
-    if (m_needSecureDecoder)
-    {
-      if (!codecIsSecure)
-        m_codecname += ".secure";
-    }
-    else if (codecIsSecure)
-    {
-      CLog::Log(LOGINFO, "CDVDVideoCodecAndroidMediaCodec::Open skipping insecure decoder while "
-                         "secure decoding is required");
-      continue;
-    }
-
-    if (profile)
-    {
-      std::vector<CJNIMediaCodecInfoCodecProfileLevel> profileLevels = codec_caps.profileLevels();
-      if (std::find_if(profileLevels.cbegin(), profileLevels.cend(),
-                       [&](const CJNIMediaCodecInfoCodecProfileLevel& profileLevel) {
-                         return profileLevel.profile() == profile;
-                       }) == profileLevels.cend())
-      {
-        CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec::Open profile not supported: {}",
-                  profile);
-        continue;
-      }
-    }
-
-    std::vector<std::string> types = codec_info.getSupportedTypes();
-    // return the 1st one we find, that one is typically 'the best'
-    for (size_t j = 0; j < types.size(); ++j)
-    {
-      if (types[j] == m_mime)
-      {
-        m_codec = std::shared_ptr<CJNIMediaCodec>(
-            new CJNIMediaCodec(CJNIMediaCodec::createByCodecName(m_codecname)));
-        if (xbmc_jnienv()->ExceptionCheck())
-        {
-          xbmc_jnienv()->ExceptionDescribe();
-          xbmc_jnienv()->ExceptionClear();
-          m_codec = nullptr;
-        }
-        if (!m_codec)
-        {
-          CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec::Open cannot create codec");
-          continue;
-        }
-        break;
-      }
-    }
-    if (m_codec)
-      break;
-  }
-  if (!m_codec)
-  {
-    CLog::Log(LOGERROR,
-              "CDVDVideoCodecAndroidMediaCodec::Open Failed to create Android MediaCodec");
+  candidates = FindDecoderCandidates(m_hints, m_mime, profile, m_needSecureDecoder);
+  if (candidates.empty())
     goto FAIL;
-  }
-
-  if (m_hints.cryptoSession)
-  {
-    CLog::Log(LOGDEBUG, "CDVDVideoCodecAndroidMediaCodec::Open Initializing MediaCrypto");
-
-    m_crypto =
-        new CJNIMediaCrypto(uuid, std::vector<char>(m_hints.cryptoSession->sessionId.begin(),
-                                                    m_hints.cryptoSession->sessionId.end()));
-
-    if (!m_crypto)
-    {
-      CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec::Open MediaCrypto creation failed");
-      goto FAIL;
-    }
-  }
 
   if (m_render_surface)
   {
@@ -922,8 +943,33 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
   m_videobuffer.iDisplayWidth  = m_hints.width;
   m_videobuffer.iDisplayHeight = m_hints.height;
 
-  if (!ConfigureMediaCodec())
+  for (const auto& candidate : candidates)
+  {
+    m_codecname = candidate.name;
+    m_mime = candidate.mime;
+    m_codec = std::make_shared<CJNIMediaCodec>(CJNIMediaCodec::createByCodecName(m_codecname));
+    if (xbmc_jnienv()->ExceptionCheck() || !*m_codec)
+    {
+      xbmc_jnienv()->ExceptionClear();
+      m_codec.reset();
+      continue;
+    }
+    if (ConfigureMediaCodec())
+    {
+      hardwareDecoder = candidate.hardware;
+      break;
+    }
+    CLog::Log(LOGWARNING, "MediaCodec: {} could not start {}; trying next decoder", m_codecname,
+              m_mime);
+    m_state = MEDIACODEC_STATE_UNINITIALIZED;
+    m_codec->release();
+    xbmc_jnienv()->ExceptionClear();
+    m_codec.reset();
+  }
+  if (!m_codec)
     goto FAIL;
+  if (m_render_surface)
+    m_formatname += "(S)";
 
   if (m_codecname.find("OMX.Nvidia", 0, 10) == 0)
     m_invalidPTSValue = AV_NOPTS_VALUE;
@@ -936,7 +982,7 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
 
   m_opened = true;
 
-  m_processInfo.SetVideoDecoderName(m_formatname, true );
+  m_processInfo.SetVideoDecoderName(m_formatname, hardwareDecoder);
   m_processInfo.SetVideoPixelFormat(m_render_surface ? "Surface" : "EGL");
   m_processInfo.SetVideoDimensions(m_hints.width, m_hints.height);
   m_processInfo.SetVideoDeintMethod("hardware");
@@ -949,7 +995,6 @@ bool CDVDVideoCodecAndroidMediaCodec::Open(CDVDStreamInfo &hints, CDVDCodecOptio
   return true;
 
 FAIL:
-  m_InstanceGuard.exchange(false);
   if (m_crypto)
   {
     delete m_crypto;
@@ -962,10 +1007,10 @@ FAIL:
     m_jnivideoview.reset();
   }
 
-  m_codec = nullptr;
-
+  m_codec.reset();
+  ReleaseSurfaceTexture();
   m_bitstream.reset();
-
+  m_InstanceGuard.store(false);
   return false;
 }
 
@@ -998,7 +1043,6 @@ void CDVDVideoCodecAndroidMediaCodec::Dispose()
   }
   ReleaseSurfaceTexture();
 
-  m_InstanceGuard.exchange(false);
   if (m_render_surface)
   {
     m_jnivideoview->release();
@@ -1008,6 +1052,7 @@ void CDVDVideoCodecAndroidMediaCodec::Dispose()
   m_bitstream.reset();
 
   m_opened = false;
+  m_InstanceGuard.store(false);
 }
 
 bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
@@ -1028,8 +1073,10 @@ bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
   if (m_hints.ptsinvalid)
     pts = DVD_NOPTS_VALUE;
 
-  uint8_t *pData(packet.pData);
-  size_t iSize(packet.iSize);
+  if (!packet.pData || packet.iSize <= 0)
+    return true;
+  uint8_t* pData = packet.pData;
+  size_t iSize = static_cast<size_t>(packet.iSize);
 
   if (m_state == MEDIACODEC_STATE_ENDOFSTREAM || m_state == MEDIACODEC_STATE_ERROR)
   {
@@ -1078,25 +1125,38 @@ bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
         m_state = MEDIACODEC_STATE_RUNNING;
 
       CJNIByteBuffer buffer = m_codec->getInputBuffer(m_indexInputBuffer);
-      if (xbmc_jnienv()->ExceptionCheck())
+      if (xbmc_jnienv()->ExceptionCheck() || !buffer)
       {
-        xbmc_jnienv()->ExceptionDescribe();
         xbmc_jnienv()->ExceptionClear();
         CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec::AddData: getInputBuffer failed");
         return false;
       }
 
-      size_t out_size = buffer.capacity();
-      if ((size_t)iSize > out_size)
+      const bool encrypted = m_crypto && packet.cryptoInfo;
+      const bool prefix = m_hints.codec == AV_CODEC_ID_VC1 && !encrypted &&
+                          !(iSize >= 4 && pData && pData[0] == 0 && pData[1] == 0 &&
+                            pData[2] == 1 && (pData[3] == 0x0d || pData[3] == 0x0f));
+      const size_t prefixSize = prefix ? 4 : 0;
+      const auto capacity = xbmc_jnienv()->GetDirectBufferCapacity(buffer.get_raw());
+      auto* dst = static_cast<uint8_t*>(xbmc_jnienv()->GetDirectBufferAddress(buffer.get_raw()));
+      if (!pData || !dst || capacity < 0 || static_cast<uint64_t>(capacity) < prefixSize ||
+          iSize > static_cast<uint64_t>(capacity) - prefixSize)
       {
-        CLog::Log(LOGINFO, "CDVDVideoCodecAndroidMediaCodec::AddData: iSize({}) > size({})", iSize,
-                  out_size);
-        iSize = out_size;
+        CLog::Log(LOGWARNING, "MediaCodec: dropping incomplete {}-byte access unit for {}",
+                  iSize, m_codecname);
+        // Retain this dequeued input slot for the next complete packet.
+        return true;
       }
-      uint8_t* dst_ptr = (uint8_t*)xbmc_jnienv()->GetDirectBufferAddress(buffer.get_raw());
+      if (prefix)
+      {
+        constexpr uint8_t startCode[]{0, 0, 1, 0x0d};
+        memcpy(dst, startCode, sizeof(startCode));
+      }
+      memcpy(dst + prefixSize, pData, iSize);
+      iSize += prefixSize;
 
-      CJNIMediaCodecCryptoInfo* cryptoInfo(nullptr);
-      if (m_crypto && packet.cryptoInfo)
+      std::unique_ptr<CJNIMediaCodecCryptoInfo> cryptoInfo;
+      if (encrypted)
       {
         std::vector<int> clearBytes(packet.cryptoInfo->clearBytes,
                                     packet.cryptoInfo->clearBytes +
@@ -1105,7 +1165,7 @@ bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
                                      packet.cryptoInfo->cipherBytes +
                                          packet.cryptoInfo->numSubSamples);
 
-        cryptoInfo = new CJNIMediaCodecCryptoInfo();
+        cryptoInfo = std::make_unique<CJNIMediaCodecCryptoInfo>();
         if (CJNIBase::GetSDKVersion() < 25 &&
             packet.cryptoInfo->mode == CJNIMediaCodec::CRYPTO_MODE_AES_CBC)
         {
@@ -1125,35 +1185,6 @@ bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
                                                           packet.cryptoInfo->skipBlocks);
         cryptoInfo->setPattern(cryptoInfoPattern);
       }
-      if (dst_ptr)
-      {
-        // Codec specifics
-        switch(m_hints.codec)
-        {
-          case AV_CODEC_ID_VC1:
-          {
-            if (iSize >= 4 && pData[0] == 0x00 && pData[1] == 0x00 && pData[2] == 0x01 && (pData[3] == 0x0d || pData[3] == 0x0f))
-              memcpy(dst_ptr, pData, iSize);
-            else
-            {
-              dst_ptr[0] = 0x00;
-              dst_ptr[1] = 0x00;
-              dst_ptr[2] = 0x01;
-              dst_ptr[3] = 0x0d;
-              memcpy(dst_ptr+4, pData, iSize);
-              iSize += 4;
-            }
-
-            break;
-          }
-
-          default:
-            memcpy(dst_ptr, pData, iSize);
-            break;
-        }
-      }
-
-
       // Translate from VideoPlayer dts/pts to MediaCodec pts,
       // pts WILL get re-ordered by MediaCodec if needed.
       // Do not try to pass pts as a unioned double/int64_t,
@@ -1182,7 +1213,6 @@ bool CDVDVideoCodecAndroidMediaCodec::AddData(const DemuxPacket &packet)
       {
         m_codec->queueSecureInputBuffer(m_indexInputBuffer, offset, *cryptoInfo, presentationTimeUs,
                                         flags);
-        delete cryptoInfo, cryptoInfo = nullptr;
       }
       if (xbmc_jnienv()->ExceptionCheck())
       {
@@ -1232,7 +1262,11 @@ void CDVDVideoCodecAndroidMediaCodec::Reset()
         xbmc_jnienv()->ExceptionClear();
         CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec::Reset: stop failed");
       }
-      ConfigureMediaCodec();
+      if (!ConfigureMediaCodec())
+      {
+        m_state = MEDIACODEC_STATE_ERROR;
+        return;
+      }
     }
     else
     {
@@ -1495,7 +1529,7 @@ bool CDVDVideoCodecAndroidMediaCodec::ConfigureMediaCodec(void)
   // used by codec during configure
   CJNIMediaFormat mediaformat =
       CJNIMediaFormat::createVideoFormat(m_mime, m_hints.width, m_hints.height);
-  mediaformat.setInteger(CJNIMediaFormat::KEY_MAX_INPUT_SIZE, 0);
+  // Let the decoder choose its input capacity for the actual codec and dimensions.
 
   if (CJNIBase::GetSDKVersion() >= 23 && m_render_surface)
   {
@@ -1602,14 +1636,13 @@ bool CDVDVideoCodecAndroidMediaCodec::ConfigureMediaCodec(void)
     if (!m_jnivideosurface)
     {
       CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec: VideoView getSurface failed!!");
-      m_jnivideoview->release();
-      m_jnivideoview.reset();
       return false;
     }
-    m_formatname += "(S)";
   }
-  else
-      InitSurfaceTexture();
+  else if (!m_surfaceTexture)
+    InitSurfaceTexture();
+  if (!m_jnivideosurface)
+    return false;
 
   // configure and start the codec.
   // use the MediaFormat that we have setup.
@@ -1631,7 +1664,6 @@ bool CDVDVideoCodecAndroidMediaCodec::ConfigureMediaCodec(void)
   {
     xbmc_jnienv()->ExceptionDescribe();
     xbmc_jnienv()->ExceptionClear();
-    Dispose();
     CLog::Log(LOGERROR, "CDVDVideoCodecAndroidMediaCodec:ConfigureMediaCodec: start failed");
     return false;
   }
@@ -1917,10 +1949,8 @@ void CDVDVideoCodecAndroidMediaCodec::surfaceChanged(CJNISurfaceHolder holder, i
 
 void CDVDVideoCodecAndroidMediaCodec::surfaceCreated(CJNISurfaceHolder holder)
 {
-  if (m_state == MEDIACODEC_STATE_STOPPED)
-  {
-    ConfigureMediaCodec();
-  }
+  if (m_codec && m_state == MEDIACODEC_STATE_STOPPED && !ConfigureMediaCodec())
+    m_state = MEDIACODEC_STATE_ERROR;
 }
 
 void CDVDVideoCodecAndroidMediaCodec::surfaceDestroyed(CJNISurfaceHolder holder)

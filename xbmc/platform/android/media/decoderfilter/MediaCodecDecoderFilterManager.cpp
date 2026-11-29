@@ -40,7 +40,7 @@ CMediaCodecDecoderFilterManager::CMediaCodecDecoderFilterManager()
   };
 
   const std::vector<CJNIMediaCodecInfo> codecInfos =
-      CJNIMediaCodecList(CJNIMediaCodecList::REGULAR_CODECS).getCodecInfos();
+      CJNIMediaCodecList(CJNIMediaCodecList::ALL_CODECS).getCodecInfos();
 
   for (const CJNIMediaCodecInfo& codec_info : codecInfos)
   {

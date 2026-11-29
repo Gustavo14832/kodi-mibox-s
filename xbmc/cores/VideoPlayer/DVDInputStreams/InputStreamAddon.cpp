@@ -471,6 +471,11 @@ KODI_HANDLE CInputStreamAddon::cb_get_stream_transfer(KODI_HANDLE handle,
     videoStream->colorTransferCharacteristic =
         static_cast<AVColorTransferCharacteristic>(stream->m_colorTransferCharacteristic);
 
+    if (videoStream->colorTransferCharacteristic == AVCOL_TRC_SMPTE2084)
+      videoStream->hdr_type = StreamHdrType::HDR_TYPE_HDR10;
+    else if (videoStream->colorTransferCharacteristic == AVCOL_TRC_ARIB_STD_B67)
+      videoStream->hdr_type = StreamHdrType::HDR_TYPE_HLG;
+
     if (stream->m_masteringMetadata)
     {
       videoStream->masteringMetaData = std::make_shared<AVMasteringDisplayMetadata>();

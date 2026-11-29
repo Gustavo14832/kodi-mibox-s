@@ -53,8 +53,9 @@ bool CDecoderFilter::isValid(const CDVDStreamInfo& streamInfo) const
   if ((flags & m_flags) != flags)
     return false;
 
-  // remove codec pitch for comparison
-  if (m_minHeight && (streamInfo.height & ~31) < m_minHeight)
+  // Compare the stream height with the configured minimum. Rounding 720 down
+  // to a 32-line block boundary would turn an eligible 720p stream into 704.
+  if (m_minHeight > 0 && streamInfo.height < m_minHeight)
     return false;
 
   return true;
