@@ -142,8 +142,14 @@
 			</control>
 		</definition>
 	</include>
+	<include name="CinemaShelfContent">
+		<definition>
+			<content target="videos" limit="12" browse="never">$PARAM[path]</content>
+		</definition>
+	</include>
 	<include name="CinemaShelf">
 		<param name="art_aspect">scale</param>
+		<param name="load_items">true</param>
 		<definition>
 			<control type="group" id="$PARAM[group_id]">
 				<height>282</height>
@@ -167,6 +173,8 @@
 					<orientation>horizontal</orientation>
 					<scrolltime tween="sine" easing="out">115</scrolltime>
 					<preloaditems>1</preloaditems>
+					<onup>$PARAM[previous]</onup>
+					<ondown>$PARAM[next]</ondown>
 					<onleft>9000</onleft>
 					<onright>noop</onright>
 					<onback>9000</onback>
@@ -182,7 +190,9 @@
 							<param name="active" value="Control.HasFocus($PARAM[list_id])" />
 						</include>
 					</focusedlayout>
-					<content target="videos" limit="12" browse="never">$PARAM[path]</content>
+					<include content="CinemaShelfContent" condition="$PARAM[load_items]">
+						<param name="path" value="$PARAM[path]" />
+					</include>
 				</control>
 			</control>
 		</definition>
@@ -195,7 +205,7 @@
 				<control type="image">
 					<left>0</left>
 					<top>0</top>
-					<width>342</width>
+					<width>421</width>
 					<height>131</height>
 					<texture colordiffuse="cinema_surface">colors/white.png</texture>
 				</control>
@@ -216,7 +226,7 @@
 				<control type="label">
 					<left>24</left>
 					<top>66</top>
-					<width>300</width>
+					<width>376</width>
 					<height>52</height>
 					<align>left</align>
 					<aligny>center</aligny>
@@ -325,25 +335,37 @@
 				<onup>18100</onup>
 				<ondown>9000</ondown>
 				<onback>9000</onback>
-				<include content="CinemaShelf" condition="Library.HasContent(movies)">
+				<include content="CinemaShelf">
+					<param name="load_items" value="Library.HasContent(movies)" />
+					<param name="previous" value="18100" />
+					<param name="next" value="18221" />
 					<param name="list_id" value="18210" />
 					<param name="group_id" value="18211" />
 					<param name="heading" value="$LOCALIZE[31947]" />
 					<param name="path" value="special://skin/playlists/inprogress_movies.xsp" />
 				</include>
-				<include content="CinemaShelf" condition="Library.HasContent(tvshows)">
+				<include content="CinemaShelf">
+					<param name="load_items" value="Library.HasContent(tvshows)" />
+					<param name="previous" value="18211" />
+					<param name="next" value="18231" />
 					<param name="list_id" value="18220" />
 					<param name="group_id" value="18221" />
 					<param name="heading" value="$LOCALIZE[31950]" />
 					<param name="path" value="special://skin/playlists/cinema_resume_episodes.xsp" />
 				</include>
-				<include content="CinemaShelf" condition="Library.HasContent(movies)">
+				<include content="CinemaShelf">
+					<param name="load_items" value="Library.HasContent(movies)" />
+					<param name="previous" value="18221" />
+					<param name="next" value="18241" />
 					<param name="list_id" value="18230" />
 					<param name="group_id" value="18231" />
 					<param name="heading" value="$LOCALIZE[31948]" />
 					<param name="path" value="videodb://recentlyaddedmovies/" />
 				</include>
-				<include content="CinemaShelf" condition="Library.HasContent(tvshows)">
+				<include content="CinemaShelf">
+					<param name="load_items" value="Library.HasContent(tvshows)" />
+					<param name="previous" value="18231" />
+					<param name="next" value="18251" />
 					<param name="list_id" value="18240" />
 					<param name="group_id" value="18241" />
 					<param name="heading" value="$LOCALIZE[31949]" />
@@ -368,15 +390,17 @@
 						<right>0</right>
 						<orientation>horizontal</orientation>
 						<scrolltime>110</scrolltime>
+						<onup>18241</onup>
+						<ondown>18261</ondown>
 						<onleft>9000</onleft>
 						<onright>noop</onright>
 						<onback>9000</onback>
-						<itemlayout width="366" height="144">
+						<itemlayout width="447" height="144">
 							<include content="CinemaShortcut">
 								<param name="active" value="false" />
 							</include>
 						</itemlayout>
-						<focusedlayout width="366" height="144">
+						<focusedlayout width="447" height="144">
 							<include content="CinemaShortcut">
 								<param name="active" value="Control.HasFocus(18250)" />
 							</include>
@@ -407,6 +431,8 @@
 				</control>
 				<include content="CinemaShelf">
 					<param name="list_id" value="18260" />
+					<param name="previous" value="18251" />
+					<param name="next" value="9000" />
 					<param name="art_aspect" value="keep" />
 					<param name="group_id" value="18261" />
 					<param name="heading" value="$LOCALIZE[1037]" />

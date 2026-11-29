@@ -68,9 +68,10 @@ def exercise(populated):
         kodi = subprocess.Popen(["kodi", "--windowing=x11", "-fs"], stdout=log, stderr=log)
         try:
             wait_label(MENU, "cinema", 75)
+            wait_label("Container(9000).ListItem.Label", "Início")
             wait_label(CONTROL, "9000")
             if populated:
-                wait_label(MOVIE, "After the curtain")
+                wait_label(MOVIE, "Depois da última sessão")
             rpc("Input.Down")
             wait_label(CONTROL, "18100")
             capture(label + "-home")
@@ -80,14 +81,22 @@ def exercise(populated):
                 rpc("Input.Down")
                 wait_label(CONTROL, "18230")
                 rpc("Input.Right")
-                wait_label("Container(18230).ListItem.Label", "After the curtain")
+                wait_label("Container(18230).ListItem.Label", "Depois da última sessão")
                 capture("library-catalogue")
+                rpc("Input.Up")
+                wait_label(CONTROL, "18210")
+                rpc("Input.Up")
+                wait_label(CONTROL, "18100")
             else:
                 wait_label(CONTROL, "18250")
                 rpc("Input.Right")
-                wait_label(LINK, "Video sources")
+                wait_label(LINK, "Fontes de vídeo")
                 rpc("Input.Select")
-                wait_label("System.CurrentWindow", "Videos")
+                deadline = time.monotonic() + 10
+                while rpc("GUI.GetProperties", properties=["currentwindow"])["currentwindow"]["id"] != 10025:
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("Video sources did not open")
+                    time.sleep(0.1)
                 rpc("Input.Back")
                 wait_label(MENU, "cinema")
         except Exception:
@@ -114,8 +123,8 @@ def seed_test_library():
     with sqlite3.connect(database) as db:
         folder = db.execute("INSERT INTO path(strPath) VALUES('/tmp/cinema-fixture/')").lastrowid
         for index, (title, image, plot) in enumerate([
-            ("After the curtain", "movie.jpg", "The last screening brings an old theatre back to life."),
-            ("The sound room", "music.jpg", "A late recording session starts with a single note."),
+            ("Depois da última sessão", "movie.jpg", "A última sessão traz vida nova a um antigo cinema de bairro."),
+            ("Ensaio de domingo", "music.jpg", "Um palco vazio, uma guitarra e a primeira nota de uma noite de ensaio."),
         ], start=1):
             file_id = db.execute("INSERT INTO files(idPath,strFilename,dateAdded) VALUES(?,?,?)",
                                  (folder, title + ".mkv", f"2025-03-0{index} 12:00:00")).lastrowid
@@ -136,6 +145,8 @@ if __name__ == "__main__":
         raise RuntimeError("Use a fresh /tmp/cinema-home under Xvfb")
     userdata = PROFILE / "userdata"
     userdata.mkdir(parents=True)
+    (userdata / "guisettings.xml").write_text(
+        '<settings version="2"><setting id="locale.language">resource.language.pt_br</setting></settings>')
     (userdata / "advancedsettings.xml").write_text(
         "<advancedsettings><services><esenabled>true</esenabled></services>"
         "<screensaver><mode></mode></screensaver></advancedsettings>")

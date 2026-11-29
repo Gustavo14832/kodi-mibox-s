@@ -28,10 +28,13 @@ jobs:
         with:
           sparse-checkout: |
             addons/skin.estuary
+            addons/resource.language.pt_br
             tools/android/packaging
       - name: Exercise the TV interface
         run: |
           cp -r --remove-destination addons/skin.estuary/. /usr/share/kodi/addons/skin.estuary/
+          cp -r addons/resource.language.pt_br /usr/share/kodi/addons/
+          sed -i '/<addon>resource.language.en_gb<\/addon>/a\  <addon>resource.language.pt_br</addon>' /usr/share/kodi/system/addon-manifest.xml
           mkdir -p /tmp/cinema-home /tmp/cinema-qa
           HOME=/tmp/cinema-home LIBGL_ALWAYS_SOFTWARE=1 xvfb-run -a -s "-screen 0 1280x720x24 +extension GLX" \
             dbus-run-session -- python3 tools/android/packaging/test-cinema.py
