@@ -8,6 +8,7 @@ import socket
 import sqlite3
 import subprocess
 import time
+import xml.etree.ElementTree as ET
 
 
 PROFILE = Path.home() / ".kodi"
@@ -16,6 +17,8 @@ CONTROL = "System.CurrentControlID"
 MENU = "Container(9000).ListItem.Property(id)"
 LINK = "Container(18250).ListItem.Label"
 MOVIE = "Container(18210).ListItem.Label"
+MEDIA = Path("/tmp/cinema-fixture")
+TEST_ADDON = "plugin.video.cinema.fixture"
 
 
 def rpc(method, **params):
@@ -62,6 +65,34 @@ def capture(name):
                     "-update", "1", str(OUTPUT / (name + ".jpg"))], check=True)
 
 
+def wait_window(window_id):
+    deadline = time.monotonic() + 12
+    while rpc("GUI.GetProperties", properties=["currentwindow"])["currentwindow"]["id"] != window_id:
+        if time.monotonic() >= deadline:
+            raise RuntimeError(f"Window {window_id} did not open")
+        time.sleep(0.1)
+
+
+def test_addon_and_player():
+    wait_label("Container(18260).ListItem.Label", "Cinema de teste")
+    rpc("Input.Down")
+    wait_label(CONTROL, "18250")
+    rpc("Input.Down")
+    wait_label(CONTROL, "18260")
+    rpc("Input.Select")
+    wait_window(10025)
+    wait_label("Container.FolderPath", f"plugin://{TEST_ADDON}/")
+    capture("video-addon")
+    rpc("Player.Open", item={"file": str(MEDIA / "Depois da última sessão.mkv")})
+    wait_window(12005)
+    rpc("Input.ShowOSD")
+    wait_window(12901)
+    capture("player-controls")
+    rpc("Input.Back")
+    wait_window(12005)
+    rpc("Player.Stop", playerid=1)
+
+
 def exercise(populated):
     label = "library" if populated else "empty"
     with (OUTPUT / (label + "-launcher.log")).open("w") as log:
@@ -87,16 +118,17 @@ def exercise(populated):
                 wait_label(CONTROL, "18210")
                 rpc("Input.Up")
                 wait_label(CONTROL, "18100")
+                rpc("Input.Select")
+                wait_label(CONTROL, "18210")
+                rpc("Input.Down")
+                wait_label(CONTROL, "18230")
+                test_addon_and_player()
             else:
                 wait_label(CONTROL, "18250")
                 rpc("Input.Right")
                 wait_label(LINK, "Fontes de vídeo")
                 rpc("Input.Select")
-                deadline = time.monotonic() + 10
-                while rpc("GUI.GetProperties", properties=["currentwindow"])["currentwindow"]["id"] != 10025:
-                    if time.monotonic() >= deadline:
-                        raise RuntimeError("Video sources did not open")
-                    time.sleep(0.1)
+                wait_window(10025)
                 rpc("Input.Back")
                 wait_label(MENU, "cinema")
         except Exception:
@@ -120,6 +152,11 @@ def exercise(populated):
 def seed_test_library():
     database = next((PROFILE / "userdata" / "Database").glob("MyVideos*.db"))
     artwork = Path("/usr/share/kodi/addons/skin.estuary/extras/home-images")
+    MEDIA.mkdir()
+    subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-loop", "1",
+                    "-framerate", "24", "-i", str(artwork / "movie.jpg"), "-t", "16",
+                    "-vf", "scale=640:-2", "-c:v", "mpeg4", "-q:v", "5", "-threads", "2",
+                    str(MEDIA / "Depois da última sessão.mkv")], check=True)
     with sqlite3.connect(database) as db:
         folder = db.execute("INSERT INTO path(strPath) VALUES('/tmp/cinema-fixture/')").lastrowid
         for index, (title, image, plot) in enumerate([
@@ -139,6 +176,28 @@ def seed_test_library():
                            "VALUES(?,1200,5400,1)", (file_id,))
 
 
+def install_fixture_addon():
+    # The disposable runner treats this offline video plugin as a bundled add-on.
+    addon = Path("/usr/share/kodi/addons") / TEST_ADDON
+    addon.mkdir()
+    (addon / "addon.xml").write_text(
+        f'<addon id="{TEST_ADDON}" version="1.0.0" name="Cinema de teste" provider-name="Test">'
+        '<requires><import addon="xbmc.python" version="3.0.0"/></requires>'
+        '<extension point="xbmc.python.pluginsource" library="default.py">'
+        '<provides>video</provides></extension></addon>')
+    (addon / "default.py").write_text(
+        'import sys\nimport xbmcgui\nimport xbmcplugin\n'
+        'handle = int(sys.argv[1])\n'
+        'item = xbmcgui.ListItem("Sessão de teste")\n'
+        'item.setProperty("IsPlayable", "true")\n'
+        f'xbmcplugin.addDirectoryItem(handle, {str(MEDIA / "Depois da última sessão.mkv")!r}, item, False)\n'
+        'xbmcplugin.endOfDirectory(handle)\n')
+    manifest = Path("/usr/share/kodi/system/addon-manifest.xml")
+    tree = ET.parse(manifest)
+    ET.SubElement(tree.getroot(), "addon").text = TEST_ADDON
+    tree.write(manifest, encoding="utf-8", xml_declaration=True)
+
+
 if __name__ == "__main__":
     # Never seed or open a developer's existing profile.
     if Path.home() != Path("/tmp/cinema-home") or PROFILE.exists():
@@ -152,4 +211,5 @@ if __name__ == "__main__":
         "<screensaver><mode></mode></screensaver></advancedsettings>")
     exercise(populated=False)
     seed_test_library()
+    install_fixture_addon()
     exercise(populated=True)
