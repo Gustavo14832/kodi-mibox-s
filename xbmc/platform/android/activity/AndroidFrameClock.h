@@ -16,7 +16,7 @@ public:
   void SetRefreshRate(float hz)
   {
     const int64_t period = (hz >= 1.0f && hz <= 1000.0f)
-                               ? static_cast<int64_t>(1000000000.0 / hz + 0.5)
+                               ? static_cast<int64_t>(1000000000.0 / static_cast<double>(hz) + 0.5)
                                : 0;
     std::lock_guard<std::mutex> lock(m_mutex);
     if (m_period != period)
