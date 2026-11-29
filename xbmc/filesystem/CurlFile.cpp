@@ -1681,9 +1681,6 @@ ssize_t CCurlFile::CReadState::Read(void* lpBuf, size_t uiBufSize)
 int8_t CCurlFile::CReadState::FillBuffer(unsigned int want)
 {
   int retry = 0;
-  fd_set fdread;
-  fd_set fdwrite;
-  fd_set fdexcep;
 
   // only attempt to fill buffer if transactions still running and buffer
   // doesn't exceed required size already
@@ -1824,6 +1821,24 @@ int8_t CCurlFile::CReadState::FillBuffer(unsigned int want)
     {
       case CURLM_OK:
       {
+        // multi_perform can deliver a complete read while the transfer stays open.
+        if (m_buffer.getMaxReadSize() >= want)
+          return FILLBUFFER_OK;
+
+#if LIBCURL_VERSION_NUM >= 0x074200 // 7.66.0
+        // Let curl honor socket readiness and its own shorter protocol timers.
+        // The upper bound also gives cancellation a chance on an idle connection.
+        const CURLMcode pollResult = g_curlInterface.multi_poll(m_multiHandle, 200);
+        if (pollResult != CURLM_OK)
+        {
+          CLog::Log(LOGERROR, "CCurlFile::CReadState::{} - curl_multi_poll failed ({})",
+                    __FUNCTION__, static_cast<int>(pollResult));
+          return FILLBUFFER_FAIL;
+        }
+#else
+        fd_set fdread;
+        fd_set fdwrite;
+        fd_set fdexcep;
         int maxfd = -1;
         FD_ZERO(&fdread);
         FD_ZERO(&fdwrite);
@@ -1896,6 +1911,7 @@ int8_t CCurlFile::CReadState::FillBuffer(unsigned int want)
 
           return FILLBUFFER_FAIL;
         }
+#endif
       }
       break;
       case CURLM_CALL_MULTI_PERFORM:

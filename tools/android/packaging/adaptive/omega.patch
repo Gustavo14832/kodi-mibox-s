@@ -5,7 +5,7 @@
  <addon
    id="inputstream.adaptive"
 -  version="21.5.26"
-+  version="21.5.26.2"
++  version="21.5.26.3"
    name="InputStream Adaptive"
    provider-name="peak3d, Team Kodi">
    <requires>@ADDON_DEPENDS@</requires>
@@ -50,9 +50,74 @@
    std::string m_drmPreInitData;
    ChooserProps m_chooserProps;
    Config m_config;
+--- a/src/Session.cpp
++++ b/src/Session.cpp
+@@ -206,16 +206,10 @@
+   if (!CURL::DownloadFile(manifestUrl, manifestHeaders, {"etag", "last-modified"}, manifestResp))
+     return false;
+ 
+-  // The download speed with small file sizes is not accurate, we should download at least 512Kb
+-  // to have a sufficient acceptable value to calculate the bandwidth,
+-  // then to have a better speed value we apply following proportion hack.
+-  // This does not happen when you play with webbrowser because can obtain the connection speed.
+-  static const size_t minSize{512 * 1024};
+-  if (manifestResp.dataSize < minSize)
+-    manifestResp.downloadSpeed = (manifestResp.downloadSpeed / manifestResp.dataSize) * minSize;
+-
+-  // We set the download speed to calculate the initial network bandwidth
+-  m_reprChooser->SetDownloadSpeed(manifestResp.downloadSpeed);
++  // A short playlist mostly measures request latency. Seed from a substantial
++  // manifest or use the configured startup estimate until media arrives.
++  if (manifestResp.dataSize >= 128 * 1024)
++    m_reprChooser->SetDownloadSpeed(manifestResp.downloadSpeed);
+ 
+   m_adaptiveTree = PLAYLIST_FACTORY::CreateAdaptiveTree(manifestResp);
+   if (!m_adaptiveTree)
 --- a/src/common/AdaptiveStream.cpp
 +++ b/src/common/AdaptiveStream.cpp
-@@ -700,30 +700,8 @@
+@@ -147,18 +147,18 @@
+     CURL::ReadStatus downloadStatus = CURL::ReadStatus::CHUNK_READ;
+     bool isChunked = curl.IsChunked();
+ 
++    std::vector<uint8_t> bufferData(CURL::BUFFER_SIZE_32);
+     while (downloadStatus == CURL::ReadStatus::CHUNK_READ)
+     {
+-      std::vector<uint8_t> bufferData(CURL::BUFFER_SIZE_32);
+       size_t bytesRead{0};
+ 
+-      downloadStatus = curl.ReadChunk(bufferData.data(), CURL::BUFFER_SIZE_32, bytesRead);
++      downloadStatus = curl.ReadChunk(bufferData.data(), bufferData.size(), bytesRead);
+ 
+       if (downloadStatus == CURL::ReadStatus::CHUNK_READ)
+       {
+         if (downloadData) // Write the data in to the string
+         {
+-          downloadData->insert(downloadData->end(), bufferData.begin(), bufferData.end());
++          downloadData->insert(downloadData->end(), bufferData.data(), bufferData.data() + bytesRead);
+         }
+         else // Write the data to the segment buffer
+         {
+@@ -205,12 +205,13 @@
+       size_t totalBytesRead = curl.GetTotalByteRead();
+       double downloadSpeed = curl.GetDownloadSpeed();
+ 
+-      // Set current download speed to repr. chooser (to update average).
+-      // Small files are usually subtitles and their download speed are inaccurate
+-      // by causing side effects in the average bandwidth so we ignore them.
+-      static const size_t minSize{512 * 1024}; // 512 Kbyte
+-      if (totalBytesRead > minSize)
+-        m_tree->GetRepChooser()->SetDownloadSpeed(downloadSpeed);
++      if (downloadInfo.m_segmentBuffer && !downloadInfo.m_segmentBuffer->segment.IsInitialization())
++      {
++        const auto type = GetStreamType();
++        if (type == StreamType::VIDEO || type == StreamType::AUDIO)
++          m_tree->GetRepChooser()->SetSegmentDownloadSpeed(downloadSpeed, totalBytesRead,
++                                                          type == StreamType::VIDEO);
++      }
+ 
+       LOG::Log(LOGDEBUG, "[AS-%u] Download finished: %s (downloaded %zu byte, speed %0.2lf byte/s)",
+                clsId, url.c_str(), totalBytesRead, downloadSpeed);
+@@ -700,30 +701,8 @@
          !m_tree->IsChangingPeriod() && !CSrvBroker::GetKodiProps().IsPlayTimeshift() &&
          !current_rep_->Timeline().IsEmpty())
      {
@@ -113,22 +178,170 @@
  
      StartUpdateThread();
  
+--- a/src/common/Chooser.h
++++ b/src/common/Chooser.h
+@@ -8,6 +8,7 @@
+ 
+ #pragma once
+ 
++#include <cstddef>
+ #include <string_view>
+ 
+ #ifdef INPUTSTREAM_TEST_BUILD
+@@ -73,11 +74,12 @@
+                            const int maxHeight);
+ 
+   /*!
+-   * \brief Set the current download speed.
+-   *        To be called at each segment download.
++   * \brief Seed the initial bandwidth from a measured manifest transfer.
+    * \param speed The speed in byte/s
+    */
+   virtual void SetDownloadSpeed(const double speed) {}
++  // Report a completed media transfer in bytes and bytes/s.
++  virtual void SetSegmentDownloadSpeed(double speed, std::size_t bytes, bool isVideo) {}
+ 
+   /*!
+    * \brief Get the stream selection mode. Determine whether to provide the user
 --- a/src/common/ChooserDefault.cpp
 +++ b/src/common/ChooserDefault.cpp
-@@ -173,6 +173,12 @@
-     double avgSpeedBytes{
-         std::accumulate(m_downloadSpeedChron.begin(), m_downloadSpeedChron.end(), 0.0) /
-         m_downloadSpeedChron.size()};
-+    // React to two slower downloads before older, faster samples leave the ten-sample window.
-+    if (m_downloadSpeedChron.size() >= 2)
-+    {
-+      const double recent = (speed + m_downloadSpeedChron[m_downloadSpeedChron.size() - 2]) / 2.0;
-+      avgSpeedBytes = std::min(avgSpeedBytes, recent);
-+    }
-     m_bandwidthCurrent = static_cast<uint32_t>(avgSpeedBytes * 8);
-   }
+@@ -18,6 +18,7 @@
  
-@@ -204,9 +210,18 @@
+ #include <algorithm>
+ #include <cmath>
++#include <limits>
+ #include <numeric>
+ #include <string_view>
+ 
+@@ -28,6 +29,7 @@
+ {
+ 
+ constexpr const long long SCREEN_RES_REFRESH_SECS = 10;
++constexpr double MAX_BYTES_PER_SECOND = std::numeric_limits<uint32_t>::max() / 8.0;
+ 
+ } // unnamed namespace
+ 
+@@ -96,19 +98,8 @@
+ 
+   RefreshResolution();
+ 
+-  if (!m_bandwidthInitAuto)
+-  {
+-    m_bandwidthCurrent = std::max(m_bandwidthInit, m_bandwidthMin);
+-    m_bandwidthCurrentLimited = m_bandwidthCurrent;
+-  }
+-  else if (m_bandwidthCurrent == 0)
+-  {
+-    LOG::Log(
+-        LOGDEBUG,
+-        "[Repr. chooser] The initial bandwidth cannot be determined due to download speed at 0. "
+-        "Fallback to default user setting.");
+-    m_bandwidthCurrent = std::max(m_bandwidthInit, m_bandwidthMin);
+-  }
++  if (!m_bandwidthInitAuto || m_bandwidthCurrent == 0)
++    SetBandwidth(m_bandwidthInit);
+ 
+   LOG::Log(LOGDEBUG,
+            "[Repr. chooser] Stream selection conditions\n"
+@@ -157,31 +148,57 @@
+   }
+ }
+ 
++void CRepresentationChooserDefault::SetBandwidth(uint32_t bitsPerSecond)
++{
++  m_bandwidthCurrent = bitsPerSecond;
++  m_bandwidthCurrentLimited = std::max(bitsPerSecond, m_bandwidthMin);
++  if (m_bandwidthMax > 0)
++    m_bandwidthCurrentLimited = std::min(m_bandwidthCurrentLimited, m_bandwidthMax);
++}
++
+ void CRepresentationChooserDefault::SetDownloadSpeed(const double speed)
+ {
+-  m_downloadSpeedChron.push_back(speed);
+-
+-  // Calculate the average speed of last 10 download speeds
++  if (std::isfinite(speed) && speed > 0)
++    SetBandwidth(static_cast<uint32_t>(std::min(speed, MAX_BYTES_PER_SECOND) * 8));
++}
++
++void CRepresentationChooserDefault::SetSegmentDownloadSpeed(double speed, std::size_t bytes,
++                                                           bool isVideo)
++{
++  if (!bytes || !std::isfinite(speed) || speed < 1.0)
++    return;
++
++  std::lock_guard<std::mutex> lock(m_bandwidthMutex);
++  if (!isVideo && m_hasVideoSamples)
++    return;
++  if (isVideo && !m_hasVideoSamples)
++  {
++    // Audio-only sessions can adapt too. Once video starts, measure that path.
++    m_hasVideoSamples = true;
++    m_pendingBytes = 0;
++    m_pendingSeconds = 0;
++    m_downloadSpeedChron.clear();
++  }
++
++  // Combine short segments by transfer time so one tiny fast response cannot
++  // outweigh a much longer download. Include only completed media requests.
++  m_pendingBytes += bytes;
++  m_pendingSeconds += bytes / std::min(speed, MAX_BYTES_PER_SECOND);
++  if (m_pendingBytes < 128 * 1024)
++    return;
++
++  const double sample = m_pendingBytes / m_pendingSeconds;
++  m_pendingBytes = 0;
++  m_pendingSeconds = 0;
++  m_downloadSpeedChron.push_back(sample);
+   if (m_downloadSpeedChron.size() > 10)
+     m_downloadSpeedChron.pop_front();
+ 
+-  // Calculate the current bandwidth from the average download speed
+-  if (m_bandwidthCurrent == 0)
+-    m_bandwidthCurrent = static_cast<uint32_t>(speed * 8);
+-  else
+-  {
+-    double avgSpeedBytes{
+-        std::accumulate(m_downloadSpeedChron.begin(), m_downloadSpeedChron.end(), 0.0) /
+-        m_downloadSpeedChron.size()};
+-    m_bandwidthCurrent = static_cast<uint32_t>(avgSpeedBytes * 8);
+-  }
+-
+-  // Force the bandwidth to the limits set by the user or add-on
+-  m_bandwidthCurrentLimited = m_bandwidthCurrent;
+-  if (m_bandwidthMin > 0 && m_bandwidthCurrent < m_bandwidthMin)
+-    m_bandwidthCurrentLimited = m_bandwidthMin;
+-  if (m_bandwidthMax > 0 && m_bandwidthCurrent > m_bandwidthMax)
+-    m_bandwidthCurrentLimited = m_bandwidthMax;
++  double estimate = std::accumulate(m_downloadSpeedChron.begin(), m_downloadSpeedChron.end(), 0.0) /
++                    m_downloadSpeedChron.size();
++  if (m_downloadSpeedChron.size() >= 2)
++    estimate = std::min(estimate, (sample + m_downloadSpeedChron[m_downloadSpeedChron.size() - 2]) / 2);
++  SetBandwidth(static_cast<uint32_t>(std::min(estimate, MAX_BYTES_PER_SECOND) * 8));
+ }
+ 
+ PLAYLIST::CRepresentation* CRepresentationChooserDefault::GetNextRepresentation(
+@@ -193,20 +210,36 @@
+     CheckResolution();
+ 
+   CRepresentationSelector selector(m_screenWidth, m_screenHeight);
++  uint32_t currentBandwidth;
++  uint32_t limitedBandwidth;
++  {
++    std::lock_guard<std::mutex> lock(m_bandwidthMutex);
++    currentBandwidth = m_bandwidthCurrent;
++    limitedBandwidth = m_bandwidthCurrentLimited;
++  }
+   uint32_t bandwidth;
+ 
+   // From bandwidth take in consideration:
+   // 90% of bandwidth for video - 10 % for other
+   if (isVideoStreamType)
+-    bandwidth = static_cast<uint32_t>(m_bandwidthCurrentLimited * 0.9);
++    bandwidth = static_cast<uint32_t>(limitedBandwidth * 0.9);
+   else
+-    bandwidth = static_cast<uint32_t>(m_bandwidthCurrentLimited * 0.1);
++    bandwidth = static_cast<uint32_t>(limitedBandwidth * 0.1);
  
    CRepresentation* nextRep{nullptr};
    int bestScore{-1};
@@ -147,7 +360,7 @@
      int score{std::abs(rep->GetWidth() * rep->GetHeight() - m_screenWidth * m_screenHeight)};
  
      if (!m_isForceStartsMaxRes)
-@@ -224,8 +239,35 @@
+@@ -224,13 +257,40 @@
      }
    }
  
@@ -184,6 +397,43 @@
  
    if (isVideoStreamType) // Only video, to avoid fill too much the log
    {
+     LOG::Log(LOGDEBUG, "[Repr. chooser] Current average bandwidth: %u bit/s (filtered to %u bit/s)",
+-             m_bandwidthCurrent, bandwidth);
++             currentBandwidth, bandwidth);
+     LogDetails(currentRep, nextRep);
+   }
+ 
+--- a/src/common/ChooserDefault.h
++++ b/src/common/ChooserDefault.h
+@@ -12,6 +12,7 @@
+ 
+ #include <chrono>
+ #include <deque>
++#include <mutex>
+ #include <optional>
+ #include <utility>
+ 
+@@ -32,6 +33,7 @@
+   virtual void PostInit() override;
+ 
+   void SetDownloadSpeed(const double speed) override;
++  void SetSegmentDownloadSpeed(double speed, std::size_t bytes, bool isVideo) override;
+ 
+   PLAYLIST::CRepresentation* GetNextRepresentation(PLAYLIST::CAdaptationSet* adp,
+                                                    PLAYLIST::CRepresentation* currentRep) override;
+@@ -73,6 +75,12 @@
+   // Default initial bandwidth
+   uint32_t m_bandwidthInit{0};
+ 
++  void SetBandwidth(uint32_t bitsPerSecond);
++
++  std::mutex m_bandwidthMutex;
++  double m_pendingBytes{0};
++  double m_pendingSeconds{0};
++  bool m_hasVideoSamples{false};
+   std::deque<double> m_downloadSpeedChron;
+ };
+ 
 --- a/src/common/Segment.cpp
 +++ b/src/common/Segment.cpp
 @@ -39,6 +39,27 @@
@@ -289,4 +539,26 @@
 +  newSegments.SetHoldBack(holdBackSecs);
    rep->Timeline().Swap(newSegments);
    rep->SetStartNumber(mediaSequenceNbr);
+ 
+--- a/src/utils/CurlUtils.cpp
++++ b/src/utils/CurlUtils.cpp
+@@ -268,9 +268,9 @@
+ 
+ ReadStatus UTILS::CURL::CUrl::Read(std::string& data, size_t chunkBufferSize /* = BUFFER_SIZE_32 */)
+ {
++  std::vector<char> bufferData(chunkBufferSize);
+   while (true)
+   {
+-    std::vector<char> bufferData(chunkBufferSize);
+     ssize_t ret = m_file.Read(bufferData.data(), chunkBufferSize);
+ 
+     if (ret == -1)
+@@ -354,7 +354,7 @@
+ 
+       if (curl.Read(resp.data) != CURL::ReadStatus::IS_EOF)
+       {
+-        LOG::Log(LOGERROR, "Download failed: %s", statusCode, url.data());
++        LOG::Log(LOGERROR, "Download failed while reading the response (HTTP %d)", statusCode);
+         break;
+       }
  
