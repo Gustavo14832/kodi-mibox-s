@@ -63,6 +63,11 @@ void CTimeUtils::UpdateFrameTime(bool flip)
   auto now = std::chrono::steady_clock::now();
   auto duration = std::chrono::duration_cast<std::chrono::milliseconds>(now - startTime);
 
+#ifdef TARGET_ANDROID
+  // Flip already waits for Choreographer. Rounding the refresh period to whole
+  // milliseconds a second time makes a 60 Hz animation occasionally jump 32 ms.
+  frameTime = static_cast<unsigned int>(duration.count());
+#else
   unsigned int currentTime = duration.count();
   unsigned int last = frameTime;
   while (frameTime < currentTime)
@@ -72,6 +77,7 @@ void CTimeUtils::UpdateFrameTime(bool flip)
     if (frameTime < last)
       break;
   }
+#endif
 }
 
 unsigned int CTimeUtils::GetFrameTime()

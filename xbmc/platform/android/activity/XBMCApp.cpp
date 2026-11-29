@@ -304,9 +304,28 @@ bool isHeadsetPlugged()
 }
 } // namespace
 
+void CXBMCApp::UpdateDisplayRefreshRate()
+{
+  float hz = 0.0f;
+  auto window = getWindow();
+  if (window)
+  {
+    auto view = window.getDecorView();
+    if (view)
+    {
+      auto display = view.getDisplay();
+      if (display)
+        hz = display.getRefreshRate();
+    }
+  }
+  m_frameClock.SetRefreshRate(hz);
+}
+
 void CXBMCApp::onResume()
 {
   android_printf("%s: ", __PRETTY_FUNCTION__);
+  m_frameClock.SetVSyncTime(0);
+  UpdateDisplayRefreshRate();
 
   if (g_application.IsInitialized() &&
       CServiceBroker::GetWinSystem()->GetOSScreenSaver()->IsInhibited())
@@ -752,7 +771,6 @@ void CXBMCApp::SetRefreshRate(float rate)
       return;
   }
 
-  m_refreshRate = rate;
   m_displayChangeEvent.Reset();
 
   if (m_hdmiSource)
@@ -763,7 +781,7 @@ void CXBMCApp::SetRefreshRate(float rate)
   m_displayChangeEvent.Wait(5000ms);
 }
 
-void CXBMCApp::SetDisplayMode(int mode, float rate)
+void CXBMCApp::SetDisplayMode(int mode)
 {
   if (mode < 1.0)
     return;
@@ -783,7 +801,6 @@ void CXBMCApp::SetDisplayMode(int mode, float rate)
 
   std::map<std::string, CVariant> vmap;
   vmap["mode"] = mode;
-  m_refreshRate = rate;
   CVariant *variant = new CVariant(vmap);
   runNativeOnUiThread(SetDisplayModeCallback, variant);
   if (g_application.IsInitialized())
@@ -1603,22 +1620,19 @@ void CXBMCApp::doFrame(int64_t frameTimeNanos)
     m_syncImpl->FrameCallback(frameTimeNanos);
 
   // Calculate the time, when next surface buffer should be rendered
-  m_frameTimeNanos = frameTimeNanos;
+  m_frameClock.SetVSyncTime(frameTimeNanos);
 
   m_vsyncEvent.Set();
 }
 
 int64_t CXBMCApp::GetNextFrameTime() const
 {
-  if (m_refreshRate > 0.0001f)
-    return m_frameTimeNanos + static_cast<int64_t>(1500000000ll / m_refreshRate);
-  else
-    return m_frameTimeNanos;
+  return m_frameClock.GetNextFrameTime(CurrentHostCounter());
 }
 
 float CXBMCApp::GetFrameLatencyMs() const
 {
-  return (CurrentHostCounter() - m_frameTimeNanos) * 0.000001;
+  return m_frameClock.GetLatencyMs(CurrentHostCounter());
 }
 
 bool CXBMCApp::WaitVSync(unsigned int milliSeconds)
@@ -1838,6 +1852,8 @@ void CXBMCApp::onDisplayChanged(int displayId)
     // Display mode has beed changed during app startup; we want to reset audio engine on next ACTION_HDMI_AUDIO_PLUG event
     m_aeReset = true;
 
+  UpdateDisplayRefreshRate();
+
   // Update display modes
   CWinSystemAndroid* winSystemAndroid = dynamic_cast<CWinSystemAndroid*>(CServiceBroker::GetWinSystem());
   if (winSystemAndroid)
@@ -1869,6 +1885,7 @@ void CXBMCApp::surfaceCreated(CJNISurfaceHolder holder)
     return;
   }
 
+  UpdateDisplayRefreshRate();
   if (!m_firstrun)
     XBMC_SetupDisplay();
 

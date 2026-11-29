@@ -241,9 +241,12 @@ void CRenderSystemGLES::PresentRender(bool rendered, bool videoLayer)
 
   PresentRenderImpl(rendered);
 
-  // if video is rendered to a separate layer, we should not block this thread
+  // Android already waits for Choreographer in PresentRenderImpl, even on a
+  // clean frame. Another sleep delays the next remote input on a static menu.
+#ifndef TARGET_ANDROID
   if (!rendered && !videoLayer)
     KODI::TIME::Sleep(40ms);
+#endif
 }
 
 void CRenderSystemGLES::SetVSync(bool enable)

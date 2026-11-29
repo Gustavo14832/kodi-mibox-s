@@ -26,6 +26,7 @@ set(SOURCES android_main.cpp
             ${NDKROOT}/sources/android/cpufeatures/cpu-features.c)
 
 set(HEADERS AndroidFeatures.h
+            AndroidFrameClock.h
             AndroidJoyStick.h
             AndroidKey.h
             AndroidMouse.h

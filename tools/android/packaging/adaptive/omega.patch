@@ -5,7 +5,7 @@
  <addon
    id="inputstream.adaptive"
 -  version="21.5.26"
-+  version="21.5.26.1"
++  version="21.5.26.2"
    name="InputStream Adaptive"
    provider-name="peak3d, Team Kodi">
    <requires>@ADDON_DEPENDS@</requires>
@@ -147,9 +147,37 @@
      int score{std::abs(rep->GetWidth() * rep->GetHeight() - m_screenWidth * m_screenHeight)};
  
      if (!m_isForceStartsMaxRes)
-@@ -225,7 +240,7 @@
+@@ -224,8 +239,35 @@
+     }
    }
  
++  // Prefer a native 60 fps Full HD track within the automatic video budget.
++  // Keep the normal resolution decision, including its low-bandwidth fallback.
++  if (isVideoStreamType && !m_isForceStartsMaxRes && nextRep && nextRep->GetWidth() == 1920 &&
++      nextRep->GetHeight() == 1080)
++  {
++    const auto frameRate = [](const CRepresentation& rep)
++    {
++      return static_cast<double>(rep.GetFrameRate()) / std::max(1u, rep.GetFrameRateScale());
++    };
++    if (frameRate(*nextRep) < 59.9)
++    {
++      CRepresentation* smooth = nullptr;
++      for (auto& rep : adp->GetRepresentations())
++      {
++        const auto bitrate = rep->GetBandwidth();
++        if (rep->GetWidth() != 1920 || rep->GetHeight() != 1080 || bitrate == 0 ||
++            bitrate > bandwidth || rep->GetPsshSetPos() != nextRep->GetPsshSetPos() ||
++            std::abs(frameRate(*rep) - 60.0) > 0.1)
++          continue;
++        if (!smooth || bitrate > smooth->GetBandwidth())
++          smooth = rep.get();
++      }
++      if (smooth)
++        nextRep = smooth;
++    }
++  }
++
    if (!nextRep)
 -    nextRep = selector.Lowest(adp);
 +    nextRep = lowestInLimit ? lowestInLimit : selector.Lowest(adp);

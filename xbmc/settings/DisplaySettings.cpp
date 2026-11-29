@@ -30,6 +30,7 @@
 #include "windowing/WinSystem.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <float.h>
 #include <mutex>
@@ -638,9 +639,63 @@ RESOLUTION CDisplaySettings::FindBestMatchingResolution(const std::map<RESOLUTIO
   return bestRes;
 }
 
+#ifdef TARGET_ANDROID
+namespace
+{
+constexpr char GUI_AUTO_60[] = "AUTO60";
+
+RESOLUTION FindAndroidGuiMode(const std::vector<RESOLUTION_INFO>& modes, bool allowFullHd)
+{
+  if (modes.size() <= RES_DESKTOP)
+    return RES_DESKTOP;
+
+  const auto& desktop = modes[RES_DESKTOP];
+  if (desktop.iScreenWidth <= 0 || desktop.iScreenHeight <= 0 ||
+      !(desktop.fRefreshRate > 0.0f) ||
+      ((desktop.dwFlags & D3DPRESENTFLAG_MODEMASK) == 0 && desktop.fRefreshRate >= 59.9f))
+    return RES_DESKTOP;
+
+  RESOLUTION best = RES_DESKTOP;
+  std::pair<bool, float> bestScore{true, 1.0f};
+  for (size_t i = RES_CUSTOM; i < modes.size(); ++i)
+  {
+    const auto& mode = modes[i];
+    const float error = std::fabs(mode.fRefreshRate - 60.0f);
+    if (!(error <= 0.1f) || (mode.dwFlags & D3DPRESENTFLAG_MODEMASK) != 0)
+      continue;
+
+    const bool sameSize = mode.iScreenWidth == desktop.iScreenWidth &&
+                          mode.iScreenHeight == desktop.iScreenHeight;
+    if (!sameSize && !(allowFullHd && desktop.iScreenWidth >= 1920 &&
+                       desktop.iScreenHeight >= 1080 && mode.iScreenWidth == 1920 &&
+                       mode.iScreenHeight == 1080))
+      continue;
+
+    const std::pair<bool, float> score{!sameSize, error};
+    if (score < bestScore)
+    {
+      bestScore = score;
+      best = static_cast<RESOLUTION>(i);
+    }
+  }
+  return best;
+}
+} // namespace
+#endif
+
 RESOLUTION CDisplaySettings::GetResolutionFromString(const std::string &strResolution)
 {
 
+#ifdef TARGET_ANDROID
+  if (strResolution == GUI_AUTO_60)
+  {
+    const auto settings = CServiceBroker::GetSettingsComponent()->GetSettings();
+    const bool allowFullHd = settings->GetInt("videoscreen.limitgui") == 1080;
+    auto& display = GetInstance();
+    std::unique_lock<CCriticalSection> lock(display.m_critical);
+    return FindAndroidGuiMode(display.m_resolutions, allowFullHd);
+  }
+#endif
   if (strResolution == "DESKTOP")
     return RES_DESKTOP;
   else if (strResolution == "WINDOW")
@@ -765,6 +820,10 @@ void CDisplaySettings::SettingOptionsRefreshRatesFiller(const SettingConstPtr& s
   std::vector<REFRESHRATE> refreshrates = CServiceBroker::GetWinSystem()->RefreshRates(resInfo.iScreenWidth, resInfo.iScreenHeight, resInfo.dwFlags);
 
   bool match = false;
+#ifdef TARGET_ANDROID
+  list.emplace_back(g_localizeStrings.Get(39987), GUI_AUTO_60);
+  match = std::static_pointer_cast<const CSettingString>(setting)->GetValue() == GUI_AUTO_60;
+#endif
   for (std::vector<REFRESHRATE>::const_iterator refreshrate = refreshrates.begin(); refreshrate != refreshrates.end(); ++refreshrate)
   {
     std::string screenmode = GetStringFromResolution((RESOLUTION)refreshrate->ResInfo_Index, refreshrate->RefreshRate);

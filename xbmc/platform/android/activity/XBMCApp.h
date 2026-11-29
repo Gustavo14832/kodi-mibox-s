@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "AndroidFrameClock.h"
 #include "IActivityHandler.h"
 #include "IInputHandler.h"
 #include "JNIMainActivity.h"
@@ -180,7 +181,7 @@ public:
   static void SetSystemVolume(float percent);
 
   void SetRefreshRate(float rate);
-  void SetDisplayMode(int mode, float rate);
+  void SetDisplayMode(int mode);
   int GetDPI() const;
   void SetVideoLayoutBackgroundColor(const int color);
 
@@ -243,6 +244,7 @@ private:
   void run();
   void stop();
   void SetupEnv();
+  void UpdateDisplayRefreshRate();
   static void SetRefreshRateCallback(void* rateVariant);
   static void SetDisplayModeCallback(void* modeVariant);
   static void KeepScreenOnCallback(void* onVariant);
@@ -287,8 +289,7 @@ private:
   void OnWakeup();
 
   uint32_t m_playback_state{0};
-  int64_t m_frameTimeNanos{0};
-  float m_refreshRate{0.0f};
+  CAndroidFrameClock m_frameClock;
 
 public:
   // CJNISurfaceHolderCallback interface

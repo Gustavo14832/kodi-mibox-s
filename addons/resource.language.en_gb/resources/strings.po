@@ -24391,3 +24391,7 @@ msgstr ""
 msgctxt "#39986"
 msgid "Closest to live"
 msgstr ""
+
+msgctxt "#39987"
+msgid "Automatic (60 Hz menus)"
+msgstr ""

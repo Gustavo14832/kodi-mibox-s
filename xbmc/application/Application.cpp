@@ -173,6 +173,7 @@
 #include "platform/win32/threads/Win32Exception.h"
 #endif
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <mutex>
@@ -1845,18 +1846,20 @@ void CApplication::FrameMove(bool processEvents, bool processGUI)
     }
 
     // Open the door for external calls e.g python exactly here.
-    // Window size can be between 2 and 10ms and depends on number of continuous requests
     if (m_WaitingExternalCalls)
     {
+      // Read the completed-call count while the frame guard still protects it.
+#ifdef TARGET_ANDROID
+      // Leave time in a 16.7 ms frame for input, layout and rendering, including
+      // while a Python add-on is filling a directory.
+      constexpr unsigned int max_sleep = 4;
+#else
+      const unsigned int max_sleep =
+          (!appPlayer->IsPlayingVideo() || appPlayer->IsPausedPlayback()) ? 80 : 10;
+#endif
+      const unsigned int sleepTime = std::clamp(m_ProcessedExternalCalls >> 2, 2u, max_sleep);
       CSingleExit ex(CServiceBroker::GetWinSystem()->GetGfxContext());
       m_frameMoveGuard.unlock();
-
-      // Calculate a window size between 2 and 10ms, 4 continuous requests let the window grow by 1ms
-      // When not playing video we allow it to increase to 80ms
-      unsigned int max_sleep = 10;
-      if (!appPlayer->IsPlayingVideo() || appPlayer->IsPausedPlayback())
-        max_sleep = 80;
-      unsigned int sleepTime = std::max(static_cast<unsigned int>(2), std::min(m_ProcessedExternalCalls >> 2, max_sleep));
       KODI::TIME::Sleep(std::chrono::milliseconds(sleepTime));
       m_frameMoveGuard.lock();
       m_ProcessedExternalDecay = 5;

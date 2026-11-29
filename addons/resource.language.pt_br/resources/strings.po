@@ -22158,3 +22158,7 @@ msgstr "Equilibrado"
 msgctxt "#39986"
 msgid "Closest to live"
 msgstr "Mais perto do ao vivo"
+
+msgctxt "#39987"
+msgid "Automatic (60 Hz menus)"
+msgstr "Automático (menus a 60 Hz)"
