@@ -40,6 +40,7 @@ public:
   {
     int hlsStartIndex;
     int initialSyncMarginMs;
+    unsigned int adaptiveLiveDelaySecs;
   };
 
   static CMediaSettings& GetInstance();

@@ -43,6 +43,9 @@ CPlayList* CPlayListFactory::Create(const std::string& filename)
 
 CPlayList* CPlayListFactory::Create(const CFileItem& item)
 {
+  if (item.IsAdaptiveHttpStream())
+    return nullptr;
+
   if (item.IsInternetStream())
   {
     // Ensure the MIME type has been retrieved for http:// and shout:// streams
@@ -118,6 +121,9 @@ CPlayList* CPlayListFactory::Create(const CFileItem& item)
 
 bool CPlayListFactory::IsPlaylist(const CFileItem& item)
 {
+  if (item.IsAdaptiveHttpStream())
+    return false;
+
   std::string strMimeType = item.GetMimeType();
   StringUtils::ToLower(strMimeType);
 

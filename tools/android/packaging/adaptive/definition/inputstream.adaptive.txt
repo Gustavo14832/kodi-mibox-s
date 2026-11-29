@@ -1,0 +1,1 @@
+inputstream.adaptive https://github.com/xbmc/inputstream.adaptive 23408503aa0330e5b731977f451bbacf32992e4f

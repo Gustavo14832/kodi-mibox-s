@@ -76,12 +76,12 @@ CMediaSettings::LivePlaybackProfile CMediaSettings::GetLivePlaybackProfile()
   switch (preset)
   {
     case 1: // Balanced
-      return {-2, 200};
+      return {-2, 200, 8};
     case 2: // Closest to live
-      return {-1, 100};
+      return {-1, 100, 4};
   }
 #endif
-  return {-3, 400};
+  return {-3, 400, 0};
 }
 
 bool CMediaSettings::Load(const TiXmlNode *settings)

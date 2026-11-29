@@ -149,6 +149,15 @@ endif()
 if(CPU MATCHES i686)
   set(CPU x86)
 endif()
+set(adaptive_build "${CMAKE_BINARY_DIR}/tools/android/adaptive")
+add_custom_target(apk-inputstream-adaptive
+    COMMAND ${CMAKE_COMMAND} -S "${CMAKE_SOURCE_DIR}/tools/android/packaging/adaptive"
+            -B "${adaptive_build}" -G "${CMAKE_GENERATOR}"
+            "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" "-DCORE_SOURCE_DIR=${CMAKE_SOURCE_DIR}"
+            "-DCPU=${CPU}" "-DNDKROOT=${NDKROOT}"
+    COMMAND ${CMAKE_COMMAND} --build "${adaptive_build}"
+    VERBATIM)
+
 foreach(target apk apk-clean)
   add_custom_target(${target}
       COMMAND env PATH=${NATIVEPREFIX}/bin:$ENV{PATH} ${CMAKE_MAKE_PROGRAM} -j1
@@ -168,6 +177,6 @@ foreach(target apk apk-clean)
       VERBATIM
   )
   if(NOT target STREQUAL apk-clean)
-    add_dependencies(${target} bundle)
+    add_dependencies(${target} bundle apk-inputstream-adaptive)
   endif()
 endforeach()

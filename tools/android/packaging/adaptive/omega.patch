@@ -1,0 +1,264 @@
+--- a/inputstream.adaptive/addon.xml.in
++++ b/inputstream.adaptive/addon.xml.in
+@@ -1,7 +1,7 @@
+ <?xml version="1.0" encoding="UTF-8"?>
+ <addon
+   id="inputstream.adaptive"
+-  version="21.5.26"
++  version="21.5.26.1"
+   name="InputStream Adaptive"
+   provider-name="peak3d, Team Kodi">
+   <requires>@ADDON_DEPENDS@</requires>
+@@ -10,7 +10,7 @@
+     name="adaptive"
+     extension=""
+     tags="true"
+-    listitemprops="drm_legacy|license_type|license_key|license_url|license_url_append|license_data|license_flags|manifest_type|server_certificate|manifest_update_parameter|manifest_upd_params|manifest_params|manifest_headers|stream_params|stream_headers|original_audio_language|play_timeshift_buffer|pre_init_data|stream_selection_type|chooser_bandwidth_max|chooser_resolution_max|chooser_resolution_secure_max|live_delay|internal_cookies|config|manifest_config"
++    listitemprops="drm_legacy|license_type|license_key|license_url|license_url_append|license_data|license_flags|manifest_type|server_certificate|manifest_update_parameter|manifest_upd_params|manifest_params|manifest_headers|stream_params|stream_headers|original_audio_language|play_timeshift_buffer|pre_init_data|stream_selection_type|chooser_bandwidth_max|chooser_resolution_max|chooser_resolution_secure_max|live_delay|internal_cookies|config|manifest_config|mibox_live_delay"
+     library_@PLATFORM@="@LIBRARY_FILENAME@"/>
+   <extension point="xbmc.addon.metadata">
+     <platform>@PLATFORM@</platform>
+--- a/src/CompKodiProps.cpp
++++ b/src/CompKodiProps.cpp
+@@ -196,6 +196,11 @@
+     {
+       m_playTimeshiftBuffer = STRING::CompareNoCase(prop.second, "true");
+     }
++    else if (prop.first == "inputstream.adaptive.mibox_live_delay")
++    {
++      if (prop.second == "4" || prop.second == "8")
++        m_miboxLiveDelay = STRING::ToUint64(prop.second);
++    }
+     else if (prop.first == PROP_LIVE_DELAY)
+     {
+       m_liveDelay = STRING::ToUint64(prop.second); //! @todo: move to PROP_MANIFEST_CONFIG
+--- a/src/CompKodiProps.h
++++ b/src/CompKodiProps.h
+@@ -117,6 +117,7 @@
+   // \brief Specify to start playing a LIVE stream from the beginning of the buffer instead of its end
+   bool IsPlayTimeshift() const { return m_playTimeshiftBuffer; }
+   // \brief Get a custom delay from LIVE edge in seconds
++  uint64_t GetMiBoxLiveDelay() const { return m_miboxLiveDelay; }
+   uint64_t GetLiveDelay() const { return m_liveDelay; }
+ 
+   /*
+@@ -162,6 +163,7 @@
+   std::string m_audioLanguageOrig;
+   bool m_playTimeshiftBuffer{false};
+   uint64_t m_liveDelay{0};
++  uint64_t m_miboxLiveDelay{0};
+   std::string m_drmPreInitData;
+   ChooserProps m_chooserProps;
+   Config m_config;
+--- a/src/common/AdaptiveStream.cpp
++++ b/src/common/AdaptiveStream.cpp
+@@ -700,30 +700,8 @@
+         !m_tree->IsChangingPeriod() && !CSrvBroker::GetKodiProps().IsPlayTimeshift() &&
+         !current_rep_->Timeline().IsEmpty())
+     {
+-      size_t segPos = current_rep_->Timeline().GetSize() - 1;
+-      //! @todo: segment duration is not fixed for each segment, this can calculate a wrong delay
+-      const CSegment* lastSeg = current_rep_->Timeline().GetBack();
+-      uint64_t segDur = lastSeg->m_endPts - lastSeg->startPTS_;
+-
+-      size_t segPosDelay =
+-          static_cast<size_t>((m_tree->m_liveDelay * current_rep_->GetTimescale()) / segDur);
+-
+-      //! @todo: hackish workaround, when segment duration is same of live delay, force at least 1 position delay
+-      //! otherwise the current segment will be last available on the timeline,
+-      //! therefore when GetNextSegment is executed will return nullptr and the below (todo) BUG condition stop the playback
+-      if (segPosDelay == 0)
+-        segPosDelay = 1;
+-
+-      if (segPos > segPosDelay)
+-        segPos -= segPosDelay;
+-      else
+-      {
+-        //! @todo: Unhandled! should fall on previous period (when exists)
+-        //! since is needed change period all this code should be moved just after manifest parsing and before period init
+-        segPos = 0;
+-      }
+-
+-      current_rep_->current_segment_ = current_rep_->Timeline().Get(segPos);
++      current_rep_->current_segment_ = current_rep_->Timeline().GetLiveStartPredecessor(
++          m_tree->m_liveDelay, current_rep_->GetTimescale());
+     }
+     else if (m_startEvent == EVENT_TYPE::REP_CHANGE) // switching streams, align new stream segment no.
+     {
+--- a/src/common/AdaptiveTree.cpp
++++ b/src/common/AdaptiveTree.cpp
+@@ -95,14 +95,17 @@
+   {
+     SortTree();
+ 
+-    // A manifest can provide live delay value, if not so we use our default
+-    // value of 16 secs, this is needed to ensure an appropriate playback,
+-    // an add-on can override the delay to try fix edge use cases
+-    uint64_t liveDelay = CSrvBroker::GetKodiProps().GetLiveDelay();
+-    if (liveDelay >= 16)
+-      m_liveDelay = liveDelay;
+-    else if (m_liveDelay < 16)
+-      m_liveDelay = 16;
++    const auto& props = CSrvBroker::GetKodiProps();
++    const uint64_t delay = props.GetLiveDelay();
++    if (IsLive() && !props.IsPlayTimeshift() && delay == 0 && props.GetMiBoxLiveDelay() != 0)
++    {
++      // Treat an explicit MPD presentation delay as a lower bound.
++      m_liveDelay = std::max(m_liveDelay, props.GetMiBoxLiveDelay());
++    }
++    else
++    {
++      m_liveDelay = delay >= 16 ? delay : std::max<uint64_t>(16, m_liveDelay);
++    }
+ 
+     StartUpdateThread();
+ 
+--- a/src/common/ChooserDefault.cpp
++++ b/src/common/ChooserDefault.cpp
+@@ -173,6 +173,12 @@
+     double avgSpeedBytes{
+         std::accumulate(m_downloadSpeedChron.begin(), m_downloadSpeedChron.end(), 0.0) /
+         m_downloadSpeedChron.size()};
++    // React to two slower downloads before older, faster samples leave the ten-sample window.
++    if (m_downloadSpeedChron.size() >= 2)
++    {
++      const double recent = (speed + m_downloadSpeedChron[m_downloadSpeedChron.size() - 2]) / 2.0;
++      avgSpeedBytes = std::min(avgSpeedBytes, recent);
++    }
+     m_bandwidthCurrent = static_cast<uint32_t>(avgSpeedBytes * 8);
+   }
+ 
+@@ -204,9 +210,18 @@
+ 
+   CRepresentation* nextRep{nullptr};
+   int bestScore{-1};
++  CRepresentation* lowestInLimit{nullptr};
++  const auto& limit = m_isSecureSession ? m_screenResSecureMax : m_screenResMax;
+ 
+   for (auto& rep : adp->GetRepresentations())
+   {
++    if (isVideoStreamType && limit.first > 0 && limit.second > 0)
++    {
++      if (rep->GetWidth() > limit.first || rep->GetHeight() > limit.second)
++        continue;
++      if (!lowestInLimit || rep->GetBandwidth() < lowestInLimit->GetBandwidth())
++        lowestInLimit = rep.get();
++    }
+     int score{std::abs(rep->GetWidth() * rep->GetHeight() - m_screenWidth * m_screenHeight)};
+ 
+     if (!m_isForceStartsMaxRes)
+@@ -225,7 +240,7 @@
+   }
+ 
+   if (!nextRep)
+-    nextRep = selector.Lowest(adp);
++    nextRep = lowestInLimit ? lowestInLimit : selector.Lowest(adp);
+ 
+   if (isVideoStreamType) // Only video, to avoid fill too much the log
+   {
+--- a/src/common/Segment.cpp
++++ b/src/common/Segment.cpp
+@@ -39,6 +39,27 @@
+     return nullptr;
+ 
+   return &m_segments.front();
++}
++
++const CSegment* PLAYLIST::CSegContainer::GetLiveStartPredecessor(uint64_t delaySecs,
++                                                                 uint32_t timescale) const
++{
++  long double ticks = std::max<long double>(delaySecs, m_holdBackSecs) * timescale;
++  for (size_t pos = m_segments.size(); pos > 0; --pos)
++  {
++    const auto& seg = m_segments[pos - 1];
++    if (!timescale || seg.startPTS_ == NO_PTS_VALUE || seg.m_endPts == NO_PTS_VALUE ||
++        seg.m_endPts <= seg.startPTS_)
++    {
++      // No clock for this entry. Keep an extra published segment as a cushion.
++      return pos > 2 ? &m_segments[pos - 3] : nullptr;
++    }
++    const auto duration = seg.m_endPts - seg.startPTS_;
++    if (duration >= ticks)
++      return pos > 1 ? &m_segments[pos - 2] : nullptr;
++    ticks -= duration;
++  }
++  return nullptr;
+ }
+ 
+ const CSegment* PLAYLIST::CSegContainer::GetNext(const CSegment* seg) const
+@@ -132,11 +153,13 @@
+   m_segments.swap(other.m_segments);
+   std::swap(m_appendCount, other.m_appendCount);
+   std::swap(m_duration, other.m_duration);
++  std::swap(m_holdBackSecs, other.m_holdBackSecs);
+ }
+ 
+ void PLAYLIST::CSegContainer::Clear()
+ {
+   m_segments.clear();
++  m_holdBackSecs = 0;
+   m_appendCount = 0;
+   m_duration = 0;
+ }
+--- a/src/common/Segment.h
++++ b/src/common/Segment.h
+@@ -87,6 +87,10 @@
+    */
+   const CSegment* GetFront() const;
+ 
++  // GetNext(nullptr) starts at the first segment, including in a one-segment window.
++  const CSegment* GetLiveStartPredecessor(uint64_t delaySecs, uint32_t timescale) const;
++  void SetHoldBack(double seconds) { m_holdBackSecs = seconds; }
++
+   /*!
+    * \brief Get the next segment after the one specified.
+    *        The search is done by number (if available) otherwise by PTS.
+@@ -160,6 +164,7 @@
+   // Has been used std::deque because there are uses of pointer references
+   // deque container keeps memory addresses even if the container size increases (no reallocations)
+   std::deque<CSegment> m_segments;
++  double m_holdBackSecs{0};
+   size_t m_appendCount{0}; // Number of appended segments
+   uint64_t m_duration{0}; // Sum of the duration of all segments
+ };
+--- a/src/parser/HLSTree.cpp
++++ b/src/parser/HLSTree.cpp
+@@ -477,6 +477,7 @@
+   uint64_t mediaSequenceNbr{0};
+ 
+   CSegContainer newSegments;
++  double holdBackSecs{0};
+   std::optional<CSegment> newSegment;
+ 
+   // Pssh set used between segments
+@@ -618,6 +619,14 @@
+       if (period->GetStart() == 0 || period->GetStart() == NO_VALUE)
+         period->SetStart(programDateTime);
+     }
++    else if (tagName == "#EXT-X-SERVER-CONTROL")
++    {
++      // This reader consumes complete segments, so use the full-segment hold-back.
++      const auto attributes = ParseTagAttributes(tagValue);
++      const auto holdBack = attributes.find("HOLD-BACK");
++      if (holdBack != attributes.end())
++        holdBackSecs = STRING::ToDouble(holdBack->second);
++    }
+     else if (tagName == "#EXT-X-TARGETDURATION")
+     {
+       // Use segment max duration as interval time to do a manifest update
+@@ -822,6 +831,7 @@
+         // Update MEDIA-SEQUENCE for next period
+         mediaSequenceNbr += newSegments.GetSize();
+ 
++        newSegments.SetHoldBack(holdBackSecs);
+         rep->Timeline().Swap(newSegments);
+       }
+ 
+@@ -914,6 +924,7 @@
+   }
+ 
+   FreeSegments(period, rep);
++  newSegments.SetHoldBack(holdBackSecs);
+   rep->Timeline().Swap(newSegments);
+   rep->SetStartNumber(mediaSequenceNbr);
+ 

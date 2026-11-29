@@ -12,6 +12,7 @@
 #include "ServiceBroker.h"
 #include "URL.h"
 #include "Util.h"
+#include "addons/kodi-dev-kit/include/kodi/c-api/addon-instance/inputstream/stream_constants.h"
 #include "events/IEvent.h"
 #include "filesystem/CurlFile.h"
 #include "filesystem/Directory.h"
@@ -1591,6 +1592,14 @@ bool CFileItem::IsParentFolder() const
   return m_bIsParentFolder;
 }
 
+bool CFileItem::IsAdaptiveHttpStream() const
+{
+  if (GetProperty(STREAM_PROPERTY_INPUTSTREAM).asString() != "inputstream.adaptive")
+    return false;
+  const CURL url = GetDynURL();
+  return url.IsProtocol("http") || url.IsProtocol("https");
+}
+
 void CFileItem::FillInMimeType(bool lookup /*= true*/)
 {
   //! @todo adapt this to use CMime::GetMimeType()
@@ -1608,6 +1617,19 @@ void CFileItem::FillInMimeType(bool lookup /*= true*/)
       if (!lookup)
         return;
 
+      if (IsAdaptiveHttpStream())
+      {
+        // The selected reader detects the format in its authenticated manifest GET.
+        // Supply local hints when available, including for callers using signed URLs.
+        const auto type = GetProperty("inputstream.adaptive.manifest_type").asString();
+        if (type == "mpd" || (type.empty() && IsType(".mpd")))
+          m_mimetype = "application/dash+xml";
+        else if (type == "hls" || (type.empty() && IsType(".m3u8")))
+          m_mimetype = "application/vnd.apple.mpegurl";
+        else if (type == "ism")
+          m_mimetype = "application/vnd.ms-sstr+xml";
+        return;
+      }
       CCurlFile::GetMimeType(GetDynURL(), m_mimetype);
 
       // try to get mime-type again but with an NSPlayer User-Agent
@@ -1656,7 +1678,8 @@ void CFileItem::SetMimeTypeForInternetFile()
 {
   if (m_doContentLookup && IsInternetStream())
   {
-    SetMimeType("");
+    if (!IsAdaptiveHttpStream())
+      SetMimeType("");
     FillInMimeType(true);
   }
 }

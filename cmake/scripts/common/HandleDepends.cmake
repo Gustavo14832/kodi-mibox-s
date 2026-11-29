@@ -243,10 +243,19 @@ function(add_addon_depends addon searchpath)
             endif()
           else()
             set(CONFIGURE_COMMAND "")
+            set(generator_steps)
+            if(NOT WIN32 AND NOT CMAKE_GENERATOR MATCHES "Makefiles")
+              # ExternalProject assumes make when given a custom configure command.
+              list(APPEND generator_steps BUILD_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR>)
+              if(NOT EXISTS ${dir}/install.txt AND NOT EXISTS ${dir}/noinstall.txt)
+                list(APPEND generator_steps INSTALL_COMMAND ${CMAKE_COMMAND} --build <BINARY_DIR> --target install)
+              endif()
+            endif()
             if(NOT WIN32)
               # manually specify the configure command to be able to pass in the custom PKG_CONFIG_PATH
-              set(CONFIGURE_COMMAND PKG_CONFIG_PATH=${OUTPUT_DIR}/lib/pkgconfig
-                                    ${CMAKE_COMMAND} -DCMAKE_LIBRARY_PATH=${OUTPUT_DIR}/lib ${extraflags} ${BUILD_ARGS}
+              set(CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env "PKG_CONFIG_PATH=${OUTPUT_DIR}/lib/pkgconfig"
+                                    ${CMAKE_COMMAND} -G "${CMAKE_GENERATOR}"
+                                    "-DCMAKE_MAKE_PROGRAM=${CMAKE_MAKE_PROGRAM}" -DCMAKE_LIBRARY_PATH=${OUTPUT_DIR}/lib ${extraflags} ${BUILD_ARGS}
                                     ${BUILD_DIR}/${id}/src/${id}
                                     -DPACKAGE_CONFIG_PATH=${OUTPUT_DIR}/lib/pkgconfig
                                     -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
@@ -274,6 +283,7 @@ function(add_addon_depends addon searchpath)
                                 ${URL_HASH_COMMAND}
                                 DOWNLOAD_DIR ${DOWNLOAD_DIR}
                                 CONFIGURE_COMMAND ${CONFIGURE_COMMAND}
+                                ${generator_steps}
                                 ${EXTERNALPROJECT_SETUP})
           endif()
         else()

@@ -19,6 +19,12 @@
 #include "cores/VideoPlayer/Interface/InputStreamConstants.h"
 #include "cores/VideoPlayer/Interface/TimingConstants.h"
 #include "filesystem/SpecialProtocol.h"
+#ifdef TARGET_ANDROID
+#include "ServiceBroker.h"
+#include "settings/MediaSettings.h"
+#include "settings/Settings.h"
+#include "settings/SettingsComponent.h"
+#endif
 #include "utils/StringUtils.h"
 #include "utils/URIUtils.h"
 #include "utils/log.h"
@@ -153,11 +159,32 @@ bool CInputStreamAddon::Open()
 
   INPUTSTREAM_PROPERTY props = {};
   std::map<std::string, std::string> propsMap;
-  for (auto &key : m_fileItemProps)
+#ifdef TARGET_ANDROID
+  const bool adaptive = GetAddonInfo()->ID() == "inputstream.adaptive";
+  const bool fullHd = adaptive &&
+      CServiceBroker::GetSettingsComponent()->GetSettings()->GetBool("videoscreen.prefer1080p");
+#endif
+  for (const auto& key : m_fileItemProps)
   {
-    if (m_item.GetProperty(key).isNull())
-      continue;
-    propsMap[key] = m_item.GetProperty(key).asString();
+    const auto& value = m_item.GetProperty(key);
+    if (!value.isNull())
+      propsMap[key] = value.asString();
+#ifdef TARGET_ANDROID
+    if (adaptive && key == "inputstream.adaptive.mibox_live_delay" && value.isNull() &&
+        !m_item.HasProperty("inputstream.adaptive.live_delay"))
+    {
+      const auto seconds = CMediaSettings::GetLivePlaybackProfile().adaptiveLiveDelaySecs;
+      if (seconds != 0)
+        propsMap[key] = std::to_string(seconds);
+    }
+    if (fullHd && (key == "inputstream.adaptive.chooser_resolution_max" ||
+                   key == "inputstream.adaptive.chooser_resolution_secure_max"))
+    {
+      const auto res = value.asString();
+      if (res.empty() || res == "auto" || res == "2K" || res == "1440p" || res == "4K")
+        propsMap[key] = "1080p";
+    }
+#endif
   }
 
   props.m_nCountInfoValues = 0;

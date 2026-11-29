@@ -1,0 +1,11 @@
+# All nested dependency builds must use the ABI and C++ runtime of the APK.
+set(ANDROID_ABI "@CPU@")
+set(OS android)
+set(CPU "@CPU@")
+if(CPU STREQUAL "x86")
+  set(CPU i686)
+endif()
+set(ANDROID_PLATFORM android-24)
+set(ANDROID_STL c++_shared)
+list(PREPEND CMAKE_FIND_ROOT_PATH "@ADAPTIVE_DEPS@")
+include("@NDKROOT@/build/cmake/android.toolchain.cmake")
