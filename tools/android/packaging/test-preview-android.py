@@ -81,6 +81,19 @@ def green_preview(image):
 class FixtureServer(SimpleHTTPRequestHandler):
     def do_GET(self):
         REQUESTS.append((time.monotonic(), self.path))
+        if self.path == "/live.m3u8":
+            first = next(t for t, path in REQUESTS if path == "/live.m3u8")
+            sequence = min(11, int((time.monotonic() - first) / 2))
+            parts = [f"#EXTINF:2.000,\nlive{i}.ts" for i in range(sequence, sequence + 4)]
+            playlist = (f"#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:2\n"
+                        f"#EXT-X-MEDIA-SEQUENCE:{sequence}\n" + "\n".join(parts) + "\n").encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.apple.mpegurl")
+            self.send_header("Content-Length", str(len(playlist)))
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            self.wfile.write(playlist)
+            return
         super().do_GET()
 
     def log_message(self, *_):
@@ -118,6 +131,8 @@ for title, target in [('A - Filme', 'trailer.mp4?feature'), ('B - Canal', 'live.
     item.setArt({'fanart': img, 'poster': img})
     if title.startswith('A'):
         item.getVideoInfoTag().setTrailer(base + 'trailer.mp4?preview')
+    if title.startswith('B'):
+        item.setProperty('inputstream', 'inputstream.adaptive')
     if target:
         item.setProperty('IsPlayable', 'true')
         item.setContentLookup(False)
