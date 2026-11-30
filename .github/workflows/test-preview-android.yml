@@ -19,7 +19,21 @@ jobs:
   playback:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 28
+            abi: x86
+            acceleration: 'on'
+          - api: 25
+            abi: arm64-v8a
+            acceleration: 'off'
     env:
+      IMAGE: system-images;android-${{ matrix.api }};google_apis;${{ matrix.abi }}
+      API_LEVEL: ${{ matrix.api }}
+      ACCELERATION: ${{ matrix.acceleration }}
+      ANDROID_I_WANT_MY_TCG: 'yes'
       ANDROID_AVD_HOME: /tmp/cinema-avds
       ANDROID_USER_HOME: /tmp/cinema-sdk-user
       ANDROID_EMULATOR_HOME: /tmp/cinema-sdk-user
@@ -42,17 +56,17 @@ jobs:
           git fetch -q --depth=1 origin "$sha"
           git diff --exit-code "$sha" HEAD -- . ':!.github/workflows/test-preview-android.yml' ':!tools/android/packaging/test-preview-android.py' ':!tools/android/packaging/test-cinema.py'
           echo "BUILD_RUN=$run" >> "$GITHUB_ENV"
-      - name: Prepare Android 11 with ARM compatibility
+      - name: Prepare Android for ARM playback
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg python3-pil
           sudo chmod 666 /dev/kvm
           mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "system-images;android-30;google_apis;x86_64" >/dev/null
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n cinema -p "$ANDROID_AVD_HOME/cinema.avd" -k "system-images;android-30;google_apis;x86_64"
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "$IMAGE" >/dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n cinema -p "$ANDROID_AVD_HOME/cinema.avd" -k "$IMAGE"
           test -f "$ANDROID_AVD_HOME/cinema.avd/config.ini"
-          printf 'avd.ini.encoding=UTF-8\npath=%s/cinema.avd\ntarget=android-30\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/cinema.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/cinema.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$API_LEVEL" > "$ANDROID_AVD_HOME/cinema.ini"
           "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx cinema
       - name: Wait for the verified APK
         env:
@@ -67,21 +81,21 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/cinema-android-qa
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd cinema -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect -memory 3072 -cores 2 >/tmp/cinema-android-qa/emulator.log 2>&1 &
+          "$ANDROID_HOME/emulator/emulator" -avd cinema -accel "$ACCELERATION" -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect -memory 2048 -cores 2 >/tmp/cinema-android-qa/emulator.log 2>&1 &
           trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
           sleep 3
           kill -0 $!
-          timeout 300 bash -c 'adb wait-for-device && until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          timeout 720 bash -c 'adb wait-for-device && until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
           adb shell wm size 720x1280
           adb shell wm density 200
           adb shell input keyevent 82
           adb shell getprop ro.product.cpu.abilist
           adb install -g /tmp/cinema-apk/*.apk
-          adb shell appops set org.xbmc.kodi MANAGE_EXTERNAL_STORAGE allow
+          if ((API_LEVEL >= 30)); then adb shell appops set org.xbmc.kodi MANAGE_EXTERNAL_STORAGE allow; fi
           /usr/bin/python3 tools/android/packaging/test-preview-android.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: Android-Cinema-preview
+          name: Android-Cinema-preview-${{ matrix.api }}-${{ matrix.abi }}
           path: /tmp/cinema-android-qa/
           retention-days: 7
