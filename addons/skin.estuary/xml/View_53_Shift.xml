@@ -60,6 +60,7 @@
 					<ondown>5199</ondown>
 					<onright>53</onright>
 					<preloaditems>1</preloaditems>
+					<visible>!$EXP[addon_cinema_directory]</visible>
 					<viewtype label="31100">icon</viewtype>
 					<itemlayout width="370">
 						<include content="ShiftImageBox" />

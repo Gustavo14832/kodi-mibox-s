@@ -36,6 +36,19 @@
 					<selected>!Skin.HasSetting(no_slide_animations)</selected>
 					<onclick>Skin.ToggleSetting(no_slide_animations)</onclick>
 				</control>
+				<control type="radiobutton" id="18171">
+					<label>$LOCALIZE[31953]</label>
+					<include>DefaultSettingButton</include>
+					<selected>!Skin.HasSetting(classic_addon_catalogue)</selected>
+					<onclick>Skin.ToggleSetting(classic_addon_catalogue)</onclick>
+				</control>
+				<control type="radiobutton" id="18172">
+					<label>$LOCALIZE[31954]</label>
+					<include>DefaultSettingButton</include>
+					<visible>System.Platform.Android + !Skin.HasSetting(classic_addon_catalogue)</visible>
+					<selected>!Skin.HasSetting(disable_addon_previews)</selected>
+					<onclick>Skin.ToggleSetting(disable_addon_previews)</onclick>
+				</control>
 				<control type="radiobutton" id="702">
 					<label>$LOCALIZE[20189]</label>
 					<include>DefaultSettingButton</include>

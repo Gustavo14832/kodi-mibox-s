@@ -21,6 +21,7 @@
 					<onright>531</onright>
 					<onup>55</onup>
 					<ondown>55</ondown>
+					<visible>!$EXP[addon_cinema_directory]</visible>
 					<viewtype label="$LOCALIZE[31107]">list</viewtype>
 					<focusedlayout height="list_item_height" condition="Container.Content(tvshows) | Container.Content(seasons) | Container.Content(episodes) | Container.Content(movies) | Container.Content(musicvideos) | Container.Content(videos) | Container.Content(games) | Window.IsActive(videoplaylist) | Window.IsActive(musicplaylist)">
 						<control type="image">

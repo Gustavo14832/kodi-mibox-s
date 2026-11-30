@@ -9,6 +9,9 @@
 #pragma once
 
 #include "GUIWindowVideoBase.h"
+#ifdef TARGET_ANDROID
+#include <chrono>
+#endif
 
 class CFileItemList;
 
@@ -36,6 +39,9 @@ public:
 
   bool OnAction(const CAction &action) override;
   bool OnMessage(CGUIMessage& message) override;
+#ifdef TARGET_ANDROID
+  void FrameMove() override;
+#endif
 
 protected:
   bool ApplyWatchedFilter(CFileItemList &items);
@@ -59,6 +65,14 @@ protected:
   VECSOURCES m_shares;
 
 private:
+#ifdef TARGET_ANDROID
+  void CancelCinemaPreview();
+  CFileItemPtr m_previewItem;
+  std::chrono::steady_clock::time_point m_previewSince{};
+  std::chrono::steady_clock::time_point m_nextPreviewCheck{};
+  bool m_previewAttempted{false};
+  bool m_previewRequested{false};
+#endif
   virtual SelectFirstUnwatchedItem GetSettingSelectFirstUnwatchedItem();
   virtual IncludeAllSeasonsAndSpecials GetSettingIncludeAllSeasonsAndSpecials();
   virtual int GetFirstUnwatchedItemIndex(bool includeAllSeasons, bool includeSpecials);

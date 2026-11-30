@@ -82,6 +82,14 @@ def test_addon_and_player():
     rpc("Input.Select")
     wait_window(10025)
     wait_label("Container.FolderPath", f"plugin://{TEST_ADDON}/")
+    wait_label(CONTROL, "59")
+    if rpc("XBMC.GetInfoLabels", labels=["ListItem.Label"])["ListItem.Label"] == "..":
+        rpc("Input.Right")
+    wait_label("ListItem.Label", "Sessão 01")
+    wait_label("Control.GetLabel(18401)", "Sinopse da sessão 01.")
+    rpc("Input.Down")
+    wait_label("ListItem.Label", "Sessão 09")
+    wait_label("Control.GetLabel(18401)", "Sinopse da sessão 09.")
     capture("video-addon")
     rpc("Player.Open", item={"file": str(MEDIA / "Depois da última sessão.mkv")})
     wait_window(12005)
@@ -194,9 +202,17 @@ def install_fixture_addon():
     (addon / "default.py").write_text(
         'import sys\nimport xbmcgui\nimport xbmcplugin\n'
         'handle = int(sys.argv[1])\n'
-        'item = xbmcgui.ListItem("Sessão de teste")\n'
-        'item.setProperty("IsPlayable", "true")\n'
-        f'xbmcplugin.addDirectoryItem(handle, {str(MEDIA / "Depois da última sessão.mkv")!r}, item, False)\n'
+        'xbmcplugin.setContent(handle, "movies")\n'
+        'for index in range(1, 20):\n'
+        '    number = f"{index:02}"\n'
+        '    item = xbmcgui.ListItem("Sessão " + number)\n'
+        '    item.getVideoInfoTag().setTitle("Sessão " + number)\n'
+        '    item.getVideoInfoTag().setPlot("Sinopse da sessão " + number + ".")\n'
+        '    image = "movie.jpg" if index % 2 else "music.jpg"\n'
+        '    art = "/usr/share/kodi/addons/skin.estuary/extras/home-images/" + image\n'
+        '    item.setArt({"poster": art, "fanart": art})\n'
+        '    item.setProperty("IsPlayable", "true")\n'
+        f'    xbmcplugin.addDirectoryItem(handle, {str(MEDIA / "Depois da última sessão.mkv")!r}, item, False)\n'
         'xbmcplugin.endOfDirectory(handle)\n')
     manifest = Path("/usr/share/kodi/system/addon-manifest.xml")
     tree = ET.parse(manifest)

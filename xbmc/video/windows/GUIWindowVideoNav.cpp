@@ -43,6 +43,15 @@
 #include "video/VideoLibraryQueue.h"
 #include "video/dialogs/GUIDialogVideoInfo.h"
 #include "view/GUIViewState.h"
+#ifdef TARGET_ANDROID
+#include "application/ApplicationComponents.h"
+#include "application/ApplicationPlayer.h"
+#include "application/ApplicationPowerHandling.h"
+#include "platform/android/activity/JNIMainActivity.h"
+#include "video/VideoInfoTag.h"
+#include "windowing/GraphicContext.h"
+#include "windowing/WinSystem.h"
+#endif
 
 #include <utility>
 
@@ -75,6 +84,84 @@ CGUIWindowVideoNav::CGUIWindowVideoNav(void)
 
 CGUIWindowVideoNav::~CGUIWindowVideoNav(void) = default;
 
+#ifdef TARGET_ANDROID
+namespace
+{
+std::string GetCinemaPreviewUrl(const CFileItem& item)
+{
+  const auto direct = [](const std::string& url)
+  {
+    return !url.empty() && url.find('|') == std::string::npos &&
+           (url.front() == '/' || StringUtils::StartsWithNoCase(url, "https://") ||
+            StringUtils::StartsWithNoCase(url, "http://"));
+  };
+  const std::string clip = item.GetProperty("cinema.preview.url").asString();
+  if (direct(clip))
+    return clip;
+  if (item.HasVideoInfoTag() && direct(item.GetVideoInfoTag()->m_strTrailer))
+    return item.GetVideoInfoTag()->m_strTrailer;
+  if (!item.m_bIsFolder && !item.HasProperty("inputstream") && !item.HasProperty("inputstreamaddon") &&
+      !item.HasProperty("inputstream.adaptive.license_key") &&
+      !item.HasProperty("inputstream.adaptive.license_type") && direct(item.GetDynPath()) &&
+      (item.GetProperty("IsPlayable").asBoolean() || item.IsVideo() ||
+       URIUtils::HasExtension(item.GetDynPath(), ".m3u8|.ts")))
+    return item.GetDynPath();
+  return {};
+}
+}
+
+void CGUIWindowVideoNav::CancelCinemaPreview()
+{
+  if (m_previewRequested)
+    jni::CJNIMainActivity::setCinemaPreview({}, 0, 0, 0, 0);
+  m_previewItem.reset();
+  m_previewAttempted = false;
+  m_previewRequested = false;
+}
+
+void CGUIWindowVideoNav::FrameMove()
+{
+  CGUIWindowVideoBase::FrameMove();
+  if (GetViewContainerID() != 59 && !m_previewItem)
+    return;
+  const auto now = std::chrono::steady_clock::now();
+  if (now < m_nextPreviewCheck)
+    return;
+  m_nextPreviewCheck = now + std::chrono::milliseconds(100);
+  const auto* frame = GetControl(18402);
+  const auto& components = CServiceBroker::GetAppComponents();
+  if (!frame || frame->IsDisabled() || !frame->IsVisible() || GetFocusedControlID() != 59 ||
+      !m_vecItems->IsPlugin() ||
+      CServiceBroker::GetGUI()->GetWindowManager().GetActiveWindowOrDialog() != GetID() ||
+      components.GetComponent<CApplicationPlayer>()->IsPlaying() ||
+      components.GetComponent<CApplicationPowerHandling>()->IsInScreenSaver())
+  {
+    CancelCinemaPreview();
+    return;
+  }
+  const auto item = GetCurrentListItem();
+  if (item != m_previewItem)
+  {
+    CancelCinemaPreview();
+    m_previewItem = item;
+    m_previewSince = now;
+  }
+  if (!item || item->IsParentFolder() || m_previewAttempted ||
+      now - m_previewSince < std::chrono::seconds(10))
+    return;
+  m_previewAttempted = true;
+  const auto url = GetCinemaPreviewUrl(*item);
+  const auto& rect = frame->GetRenderRegion();
+  const auto& gfx = CServiceBroker::GetWinSystem()->GetGfxContext();
+  if (!url.empty() && rect.Width() > 1 && rect.Height() > 1 && gfx.GetWidth() && gfx.GetHeight())
+  {
+    jni::CJNIMainActivity::setCinemaPreview(url, rect.x1 / gfx.GetWidth(), rect.y1 / gfx.GetHeight(),
+                                           rect.Width() / gfx.GetWidth(), rect.Height() / gfx.GetHeight());
+    m_previewRequested = true;
+  }
+}
+#endif
+
 bool CGUIWindowVideoNav::OnAction(const CAction &action)
 {
   if (action.GetID() == ACTION_TOGGLE_WATCHED)
@@ -100,6 +187,9 @@ bool CGUIWindowVideoNav::OnMessage(CGUIMessage& message)
     m_vecItems->SetPath("");
     break;
   case GUI_MSG_WINDOW_DEINIT:
+#ifdef TARGET_ANDROID
+    CancelCinemaPreview();
+#endif
     if (m_thumbLoader.IsLoading())
       m_thumbLoader.StopThread();
     break;
@@ -318,6 +408,9 @@ int CGUIWindowVideoNav::GetFirstUnwatchedItemIndex(bool includeAllSeasons, bool 
 
 bool CGUIWindowVideoNav::Update(const std::string &strDirectory, bool updateFilterPath /* = true */)
 {
+#ifdef TARGET_ANDROID
+  CancelCinemaPreview();
+#endif
   if (!CGUIWindowVideoBase::Update(strDirectory, updateFilterPath))
     return false;
 
@@ -951,6 +1044,9 @@ bool CGUIWindowVideoNav::OnAddMediaSource()
 
 bool CGUIWindowVideoNav::OnClick(int iItem, const std::string &player)
 {
+#ifdef TARGET_ANDROID
+  CancelCinemaPreview();
+#endif
   CFileItemPtr item = m_vecItems->Get(iItem);
   if (StringUtils::StartsWithNoCase(item->GetPath(), "newtag://"))
   {

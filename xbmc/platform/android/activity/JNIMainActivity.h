@@ -38,6 +38,7 @@ public:
   static void runNativeOnUiThread(void (*callback)(void*), void* variant);
   static void registerMediaButtonEventReceiver();
   static void unregisterMediaButtonEventReceiver();
+  static void setCinemaPreview(const std::string& url, float x, float y, float width, float height);
 
   CJNIRect getDisplayRect();
 

@@ -1,0 +1,146 @@
+package @APP_PACKAGE@;
+
+import android.app.Activity;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.SurfaceTexture;
+import android.graphics.drawable.ColorDrawable;
+import android.media.MediaPlayer;
+import android.os.Build;
+import android.os.Handler;
+import android.os.HandlerThread;
+import android.os.Looper;
+import android.view.Gravity;
+import android.view.Surface;
+import android.view.TextureView;
+import android.view.View;
+import android.widget.PopupWindow;
+
+/** A short, silent preview independent of Kodi's playback session and audio focus. */
+final class CinemaPreview {
+  private final Activity activity;
+  private final Handler ui = new Handler(Looper.getMainLooper());
+  private final HandlerThread thread = new HandlerThread("CinemaPreview");
+  private final Handler media;
+  private Session current;
+
+  CinemaPreview(Activity activity) {
+    this.activity = activity;
+    thread.start();
+    media = new Handler(thread.getLooper());
+  }
+
+  void show(View anchor, String url, float x, float y, float width, float height) {
+    stop();
+    int w = Math.round(width * anchor.getWidth());
+    int h = Math.round(height * anchor.getHeight());
+    if (w <= 1 || h <= 1 || !anchor.isAttachedToWindow()) return;
+    int[] origin = new int[2];
+    anchor.getLocationOnScreen(origin);
+    current = new Session(url, w, h);
+    try {
+      current.window.showAtLocation(anchor, Gravity.TOP | Gravity.LEFT,
+          origin[0] + Math.round(x * anchor.getWidth()), origin[1] + Math.round(y * anchor.getHeight()));
+      ui.postDelayed(current.expire, 8000);
+    } catch (android.view.WindowManager.BadTokenException e) {
+      stop();
+    }
+  }
+
+  void stop() {
+    if (current == null) return;
+    Session old = current;
+    current = null;
+    old.closed = true;
+    ui.removeCallbacks(old.expire);
+    old.window.dismiss();
+    media.post(old::release);
+  }
+
+  void destroy() {
+    stop();
+    thread.quitSafely();
+  }
+
+  private final class Session implements TextureView.SurfaceTextureListener {
+    final String url;
+    final TextureView view = new TextureView(activity);
+    final PopupWindow window;
+    final Runnable expire = () -> { if (current == this) stop(); };
+    volatile boolean closed;
+    MediaPlayer player; // Access on the media thread only.
+    Surface output;
+
+    Session(String url, int w, int h) {
+      this.url = url;
+      view.setOpaque(false);
+      view.setAlpha(0f);
+      view.setSurfaceTextureListener(this);
+      window = new PopupWindow(view, w, h, false);
+      window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+      window.setTouchable(false);
+      window.setClippingEnabled(false);
+      window.setAnimationStyle(0);
+      if (Build.VERSION.SDK_INT >= 29) window.setIsLaidOutInScreen(true);
+    }
+
+    public void onSurfaceTextureAvailable(SurfaceTexture texture, int w, int h) {
+      media.post(() -> {
+        if (closed) return;
+        try {
+          output = new Surface(texture);
+          player = new MediaPlayer();
+          player.setSurface(output);
+          player.setOnErrorListener((mp, what, extra) -> { ui.post(expire); return true; });
+          player.setOnCompletionListener(mp -> ui.post(expire));
+          player.setOnVideoSizeChangedListener((mp, vw, vh) -> ui.post(() -> {
+            if (closed || vw <= 0 || vh <= 0) return;
+            float ratio = ((float) vw / vh) / ((float) w / h);
+            Matrix matrix = new Matrix();
+            matrix.setScale(Math.min(1f, ratio), Math.min(1f, 1f / ratio), w / 2f, h / 2f);
+            view.setTransform(matrix);
+          }));
+          player.setOnInfoListener((mp, what, extra) -> {
+            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) ui.post(() -> {
+              if (closed) return;
+              view.setAlpha(1f);
+              ui.removeCallbacks(expire);
+              ui.postDelayed(expire, 20000);
+            });
+            return false;
+          });
+          player.setOnPreparedListener(mp -> {
+            if (closed) return;
+            try {
+              mp.setVolume(0f, 0f);
+              mp.start();
+            } catch (IllegalStateException e) { ui.post(expire); }
+          });
+          player.setDataSource(url);
+          if (!closed) player.prepareAsync();
+        } catch (java.io.IOException | RuntimeException e) {
+          ui.post(expire);
+        }
+      });
+    }
+
+    void release() {
+      if (player != null) {
+        player.release();
+        player = null;
+      }
+      if (output != null) {
+        output.release();
+        output = null;
+      }
+    }
+
+    public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
+      media.post(() -> { release(); texture.release(); });
+      return false;
+    }
+
+    public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int w, int h) {}
+    public void onSurfaceTextureUpdated(SurfaceTexture texture) {}
+  }
+}

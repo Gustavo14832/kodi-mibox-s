@@ -38,6 +38,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   private XBMCJsonRPC mJsonRPC = null;
   private View mDecorView = null;
   private RelativeLayout mVideoLayout = null;
+  private CinemaPreview cinemaPreview;
   private Handler handler = new Handler(Looper.myLooper());
 
   private class DelayedIntent
@@ -103,6 +104,17 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
     }
 
     return ret;
+  }
+
+  public void setCinemaPreview(String url, float x, float y, float width, float height)
+  {
+    runOnUiThread(() -> {
+      if (cinemaPreview != null) cinemaPreview.stop();
+      if (!url.isEmpty() && !mPaused && !isFinishing() && hasWindowFocus()) {
+        if (cinemaPreview == null) cinemaPreview = new CinemaPreview(this);
+        cinemaPreview.show(mVideoLayout, url, x, y, width, height);
+      }
+    });
   }
 
   public void registerMediaButtonEventReceiver()
@@ -278,6 +290,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   @Override
   public void onPause()
   {
+    setCinemaPreview("", 0, 0, 0, 0);
     super.onPause();
 
     if (getPackageManager().hasSystemFeature(FEATURE_LEANBACK)
@@ -300,6 +313,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   @Override
   public void onDestroy()
   {
+    if (cinemaPreview != null) cinemaPreview.destroy();
     TvUtil.cancelAllScheduledJobs(this);
 
     // unregister the InputDeviceListener implementation

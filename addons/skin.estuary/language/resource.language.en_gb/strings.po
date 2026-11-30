@@ -969,3 +969,15 @@ msgstr ""
 msgctxt "#31951"
 msgid "Your cinema"
 msgstr ""
+
+msgctxt "#31952"
+msgid "Catalogue"
+msgstr ""
+
+msgctxt "#31953"
+msgid "Cinema catalogue in video add-ons"
+msgstr ""
+
+msgctxt "#31954"
+msgid "Silent previews after 10 seconds"
+msgstr ""

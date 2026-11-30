@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<includes>
+	<expression name="addon_cinema_directory">Window.IsActive(videos) + String.StartsWith(Container.FolderPath,plugin://) + !Skin.HasSetting(classic_addon_catalogue)</expression>
+	<variable name="AddonCinemaTitle">
+		<value condition="ListItem.IsParentFolder">$LOCALIZE[222]</value>
+		<value condition="!String.IsEmpty(ListItem.Title)">$INFO[ListItem.Title]</value>
+		<value>$INFO[ListItem.Label]</value>
+	</variable>
+	<variable name="AddonCinemaPlot">
+		<value condition="!String.IsEmpty(ListItem.Plot)">$INFO[ListItem.Plot]</value>
+		<value condition="!String.IsEmpty(ListItem.PlotOutline)">$INFO[ListItem.PlotOutline]</value>
+		<value>$INFO[ListItem.Tagline]</value>
+	</variable>
+	<variable name="AddonCinemaCover">
+		<value condition="!String.IsEmpty(ListItem.Art(poster))">$INFO[ListItem.Art(poster)]</value>
+		<value condition="!String.IsEmpty(ListItem.Art(tvshow.poster))">$INFO[ListItem.Art(tvshow.poster)]</value>
+		<value condition="!String.IsEmpty(ListItem.Art(thumb))">$INFO[ListItem.Art(thumb)]</value>
+		<value condition="!String.IsEmpty(ListItem.Art(landscape))">$INFO[ListItem.Art(landscape)]</value>
+		<value>$INFO[ListItem.Icon]</value>
+	</variable>
+	<variable name="AddonCinemaBackdrop">
+		<value condition="!String.IsEmpty(ListItem.Art(fanart))">$INFO[ListItem.Art(fanart)]</value>
+		<value condition="!String.IsEmpty(ListItem.Art(tvshow.fanart))">$INFO[ListItem.Art(tvshow.fanart)]</value>
+		<value condition="!String.IsEmpty(ListItem.Art(landscape))">$INFO[ListItem.Art(landscape)]</value>
+		<value>$VAR[AddonCinemaCover]</value>
+	</variable>
+	<include name="AddonCinemaCard">
+		<definition>
+			<control type="image">
+				<width>204</width><height>218</height>
+				<texture colordiffuse="$PARAM[frame]">colors/white.png</texture>
+			</control>
+			<control type="image">
+				<left>4</left><top>4</top><width>196</width><height>210</height>
+				<texture colordiffuse="cinema_surface">colors/white.png</texture>
+			</control>
+			<control type="image">
+				<left>5</left><top>5</top><width>194</width><height>208</height>
+				<aspectratio>keep</aspectratio>
+				<texture background="true" fallback="DefaultVideo.png">$VAR[AddonCinemaCover]</texture>
+			</control>
+			<control type="label">
+				<top>219</top><width>204</width><height>42</height>
+				<align>center</align><font>font25_title</font>
+				<label>$VAR[AddonCinemaTitle]</label>
+			</control>
+		</definition>
+	</include>
+	<include name="View_59_AddonCinema">
+		<control type="group">
+			<visible>Control.IsVisible(59)</visible>
+			<control type="image">
+				<width>100%</width><height>100%</height>
+				<texture>colors/black.png</texture>
+			</control>
+			<control type="label">
+				<left>70</left><top>125</top><width>920</width><height>44</height>
+				<font>font25_title</font><textcolor>cinema_accent</textcolor>
+				<label fallback="31952">$INFO[Container.FolderName]</label>
+			</control>
+			<control type="textbox">
+				<left>66</left><top>175</top><width>991</width><height>166</height>
+				<font>cinema_title</font><label>$VAR[AddonCinemaTitle]</label>
+			</control>
+			<control type="textbox" id="18401">
+				<left>70</left><top>347</top><width>940</width><height>138</height>
+				<font>font27</font><label>$VAR[AddonCinemaPlot]</label>
+			</control>
+			<control type="image" id="18402">
+				<right>66</right><top>100</top><width>672</width><height>378</height>
+				<enable>!Skin.HasSetting(disable_addon_previews)</enable>
+				<aspectratio>keep</aspectratio>
+				<texture background="true">$VAR[AddonCinemaBackdrop]</texture>
+			</control>
+			<control type="panel" id="59">
+				<left>66</left><right>50</right><top>497</top><bottom>31</bottom>
+				<viewtype label="31952">icon</viewtype>
+				<visible>$EXP[addon_cinema_directory]</visible>
+				<orientation>vertical</orientation>
+				<onleft>9000</onleft><onright>59</onright><onup>59</onup><ondown>59</ondown>
+				<preloaditems>1</preloaditems><scrolltime>115</scrolltime>
+				<itemlayout width="224" height="271">
+					<include content="AddonCinemaCard"><param name="frame" value="cinema_surface" /></include>
+				</itemlayout>
+				<focusedlayout width="224" height="271">
+					<include content="AddonCinemaCard"><param name="frame" value="cinema_accent" /></include>
+				</focusedlayout>
+			</control>
+		</control>
+	</include>
+</includes>

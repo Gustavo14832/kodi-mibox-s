@@ -168,6 +168,13 @@ void CJNIMainActivity::registerMediaButtonEventReceiver()
                     "registerMediaButtonEventReceiver", "()V");
 }
 
+void CJNIMainActivity::setCinemaPreview(const std::string& url, float x, float y, float width, float height)
+{
+  if (m_appInstance)
+    call_method<void>(m_context, "setCinemaPreview", "(Ljava/lang/String;FFFF)V",
+                      jcast<jhstring>(url), x, y, width, height);
+}
+
 void CJNIMainActivity::unregisterMediaButtonEventReceiver()
 {
   call_method<void>(m_context,
