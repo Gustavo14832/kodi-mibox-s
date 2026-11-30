@@ -63,7 +63,16 @@ jobs:
           sudo chmod 666 /dev/kvm
           mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "$IMAGE" >/dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "$IMAGE" <<< y
+          runner="$ANDROID_HOME/emulator/emulator"
+          if [[ "$ACCELERATION" == off ]]; then
+            # Recent Linux emulator packages no longer include the ARM machine emulator.
+            curl --fail --silent --show-error --retry 3 https://dl.google.com/android/repository/emulator-linux_x64-7600983.zip -o "$RUNNER_TEMP/arm-emulator.zip"
+            unzip -q "$RUNNER_TEMP/arm-emulator.zip" -d "$RUNNER_TEMP/arm-emulator"
+            runner="$RUNNER_TEMP/arm-emulator/emulator/emulator"
+            test -x "$RUNNER_TEMP/arm-emulator/emulator/qemu/linux-x86_64/qemu-system-aarch64"
+          fi
+          echo "EMULATOR=$runner" >> "$GITHUB_ENV"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n cinema -p "$ANDROID_AVD_HOME/cinema.avd" -k "$IMAGE"
           test -f "$ANDROID_AVD_HOME/cinema.avd/config.ini"
           printf 'avd.ini.encoding=UTF-8\npath=%s/cinema.avd\ntarget=android-%s\n' "$ANDROID_AVD_HOME" "$API_LEVEL" > "$ANDROID_AVD_HOME/cinema.ini"
@@ -81,7 +90,7 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/cinema-android-qa
           adb start-server
-          "$ANDROID_HOME/emulator/emulator" -avd cinema -accel "$ACCELERATION" -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect -memory 2048 -cores 2 >/tmp/cinema-android-qa/emulator.log 2>&1 &
+          "$EMULATOR" -avd cinema -accel "$ACCELERATION" -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect -memory 2048 -cores 2 >/tmp/cinema-android-qa/emulator.log 2>&1 &
           trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
           sleep 3
           kill -0 $!
