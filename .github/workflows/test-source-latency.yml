@@ -1,0 +1,74 @@
+name: Compare source selection on Android
+on:
+  push:
+    branches: [investigacao/latencia-fontes]
+    paths:
+      - '.github/workflows/test-source-latency.yml'
+      - 'tools/android/packaging/tests/cinema/*latency*.py'
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    env:
+      ANDROID_AVD_HOME: /tmp/cinema-avds
+      ANDROID_USER_HOME: /tmp/cinema-sdk-user
+      ANDROID_EMULATOR_HOME: /tmp/cinema-sdk-user
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/android/packaging
+      - name: Set up the same Android device for both versions
+        run: |
+          set -euo pipefail
+          run=$(gh run list -w build-kodi-apk.yml -b "$GITHUB_REF_NAME" -L 1 --json databaseId --jq '.[0].databaseId')
+          [[ "$run" =~ ^[0-9]+$ ]]
+          sha=$(gh run view "$run" --json headSha --jq .headSha)
+          git fetch -q --depth=1 origin "$sha"
+          git diff --exit-code "$sha" HEAD -- . ':!.github/workflows/test-source-latency.yml' ':!tools/android/packaging/tests/cinema/'
+          echo "CANDIDATE_RUN=$run" >> "$GITHUB_ENV"
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg python3-pil
+          sudo chmod 666 /dev/kvm
+          mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME" /tmp/cinema-sources/baseline-apk
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          image='system-images;android-28;google_apis;x86'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" emulator platform-tools "$image" <<< y
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n cinema -p "$ANDROID_AVD_HOME/cinema.avd" -k "$image"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/cinema.avd\ntarget=android-28\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/cinema.ini"
+          gh release download mibox-s-build-18 -p '*.apk' -D /tmp/cinema-sources/baseline-apk
+          echo '7384f948a1b473e128cdcc24b3a664ed045a35265bf670076fd06a035544821e  /tmp/cinema-sources/baseline-apk/Kodi-MiBox-S-Cinema-catalogo-build18-armeabi-v7a.apk' | sha256sum --check
+      - name: Measure both clicks at rest and with live HLS playing
+        run: |
+          set -euo pipefail
+          adb start-server
+          "$ANDROID_HOME/emulator/emulator" -avd cinema -accel on -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect -memory 2048 -cores 2 >/tmp/cinema-sources/emulator.log 2>&1 &
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          timeout 300 bash -c 'adb wait-for-device && until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          adb shell wm size 720x1280
+          adb shell wm density 200
+          adb shell input keyevent 82
+          for block in baseline-a candidate-b candidate-c baseline-d; do
+            if [[ "$block" == candidate-b ]]; then
+              until [[ $(gh run view "$CANDIDATE_RUN" --json status --jq .status) == completed ]]; do sleep 30; done
+              [[ $(gh run view "$CANDIDATE_RUN" --json conclusion --jq .conclusion) == success ]]
+              gh run download "$CANDIDATE_RUN" --name Kodi-MiBox-S-Omega-armeabi-v7a --dir /tmp/cinema-sources/candidate-apk
+            fi
+            if [[ "$block" != baseline-a ]]; then adb uninstall org.xbmc.kodi; fi
+            adb install -g "/tmp/cinema-sources/${block%-*}-apk/"*.apk
+            /usr/bin/python3 tools/android/packaging/tests/cinema/measure-source-latency.py "$block"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: source-latency-evidence
+          path: |
+            /tmp/cinema-sources/*/*.json
+            /tmp/cinema-sources/*/*.log
+            /tmp/cinema-sources/*/*.png
+            /tmp/cinema-sources/emulator.log
+          retention-days: 14
