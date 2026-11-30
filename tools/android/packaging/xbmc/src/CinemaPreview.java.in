@@ -68,6 +68,7 @@ final class CinemaPreview {
     final PopupWindow window;
     final Runnable expire = () -> { if (current == this) stop(); };
     volatile boolean closed;
+    boolean visible;
     MediaPlayer player; // Access on the media thread only.
     Surface output;
 
@@ -101,12 +102,7 @@ final class CinemaPreview {
             view.setTransform(matrix);
           }));
           player.setOnInfoListener((mp, what, extra) -> {
-            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) ui.post(() -> {
-              if (closed) return;
-              view.setAlpha(1f);
-              ui.removeCallbacks(expire);
-              ui.postDelayed(expire, 20000);
-            });
+            if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) ui.post(this::reveal);
             return false;
           });
           player.setOnPreparedListener(mp -> {
@@ -135,12 +131,19 @@ final class CinemaPreview {
       }
     }
 
+    void reveal() {
+      if (closed || visible) return;
+      visible = true;
+      view.setAlpha(1f);
+      ui.removeCallbacks(expire);
+      ui.postDelayed(expire, 20000);
+    }
+
     public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
-      media.post(() -> { release(); texture.release(); });
-      return false;
+      return !media.post(() -> { release(); texture.release(); });
     }
 
     public void onSurfaceTextureSizeChanged(SurfaceTexture texture, int w, int h) {}
-    public void onSurfaceTextureUpdated(SurfaceTexture texture) {}
+    public void onSurfaceTextureUpdated(SurfaceTexture texture) { reveal(); }
   }
 }

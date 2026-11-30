@@ -2,7 +2,7 @@
 <includes>
 	<expression name="addon_cinema_directory">Window.IsActive(videos) + String.StartsWith(Container.FolderPath,plugin://) + !Skin.HasSetting(classic_addon_catalogue)</expression>
 	<variable name="AddonCinemaTitle">
-		<value condition="ListItem.IsParentFolder">$LOCALIZE[222]</value>
+		<value condition="ListItem.IsParentFolder">$LOCALIZE[31955]</value>
 		<value condition="!String.IsEmpty(ListItem.Title)">$INFO[ListItem.Title]</value>
 		<value>$INFO[ListItem.Label]</value>
 	</variable>
@@ -27,20 +27,27 @@
 	<include name="AddonCinemaCard">
 		<definition>
 			<control type="image">
-				<width>204</width><height>218</height>
+				<width>204</width><height>249</height>
 				<texture colordiffuse="$PARAM[frame]">colors/white.png</texture>
 			</control>
 			<control type="image">
-				<left>4</left><top>4</top><width>196</width><height>210</height>
+				<left>4</left><top>4</top><width>196</width><height>241</height>
 				<texture colordiffuse="cinema_surface">colors/white.png</texture>
 			</control>
 			<control type="image">
-				<left>5</left><top>5</top><width>194</width><height>208</height>
+				<left>4</left><top>4</top><width>196</width><height>241</height>
+				<aspectratio>scale</aspectratio>
+				<visible>!String.IsEmpty(ListItem.Art(poster)) | !String.IsEmpty(ListItem.Art(tvshow.poster))</visible>
+				<texture background="true">$VAR[AddonCinemaCover]</texture>
+			</control>
+			<control type="image">
+				<left>5</left><top>5</top><width>194</width><height>239</height>
+				<visible>String.IsEmpty(ListItem.Art(poster)) + String.IsEmpty(ListItem.Art(tvshow.poster))</visible>
 				<aspectratio>keep</aspectratio>
 				<texture background="true" fallback="DefaultVideo.png">$VAR[AddonCinemaCover]</texture>
 			</control>
 			<control type="label">
-				<top>219</top><width>204</width><height>42</height>
+				<top>250</top><width>204</width><height>42</height>
 				<align>center</align><font>font25_title</font>
 				<label>$VAR[AddonCinemaTitle]</label>
 			</control>
@@ -69,6 +76,10 @@
 			<control type="image" id="18402">
 				<right>66</right><top>100</top><width>672</width><height>378</height>
 				<enable>!Skin.HasSetting(disable_addon_previews)</enable>
+				<texture>colors/black.png</texture>
+			</control>
+			<control type="image">
+				<right>66</right><top>100</top><width>672</width><height>378</height>
 				<aspectratio>keep</aspectratio>
 				<texture background="true">$VAR[AddonCinemaBackdrop]</texture>
 			</control>
@@ -79,10 +90,10 @@
 				<orientation>vertical</orientation>
 				<onleft>9000</onleft><onright>59</onright><onup>59</onup><ondown>59</ondown>
 				<preloaditems>1</preloaditems><scrolltime>115</scrolltime>
-				<itemlayout width="224" height="271">
+				<itemlayout width="224" height="300">
 					<include content="AddonCinemaCard"><param name="frame" value="cinema_surface" /></include>
 				</itemlayout>
-				<focusedlayout width="224" height="271">
+				<focusedlayout width="224" height="300">
 					<include content="AddonCinemaCard"><param name="frame" value="cinema_accent" /></include>
 				</focusedlayout>
 			</control>

@@ -100,13 +100,29 @@ std::string GetCinemaPreviewUrl(const CFileItem& item)
     return clip;
   if (item.HasVideoInfoTag() && direct(item.GetVideoInfoTag()->m_strTrailer))
     return item.GetVideoInfoTag()->m_strTrailer;
-  if (!item.m_bIsFolder && !item.HasProperty("inputstream") && !item.HasProperty("inputstreamaddon") &&
-      !item.HasProperty("inputstream.adaptive.license_key") &&
-      !item.HasProperty("inputstream.adaptive.license_type") && direct(item.GetDynPath()) &&
-      (item.GetProperty("IsPlayable").asBoolean() || item.IsVideo() ||
-       URIUtils::HasExtension(item.GetDynPath(), ".m3u8|.ts")))
-    return item.GetDynPath();
-  return {};
+  const auto& path = item.GetDynPath();
+  if (item.m_bIsFolder || !direct(path))
+    return {};
+  // An explicit trailer may be lightweight even when the feature is UHD or uses DRM.
+  if (item.HasVideoInfoTag() && (item.GetVideoInfoTag()->m_streamDetails.GetVideoWidth() > 1920 ||
+                                 item.GetVideoInfoTag()->m_streamDetails.GetVideoHeight() > 1080))
+    return {};
+  for (const auto* property : {"inputstream.adaptive.license_type", "inputstream.adaptive.license_key",
+                               "inputstream.adaptive.drm", "inputstream.adaptive.drm_legacy",
+                               "inputstream.adaptive.manifest_headers", "inputstream.adaptive.stream_headers",
+                               "inputstream.adaptive.common_headers", "inputstream.adaptive.server_certificate"})
+    if (item.HasProperty(property))
+      return {};
+  const bool hls = URIUtils::HasExtension(path, ".m3u8") ||
+                   StringUtils::EqualsNoCase(item.GetProperty("inputstream.adaptive.manifest_type").asString(), "hls") ||
+                   StringUtils::EqualsNoCase(item.GetMimeType(), "application/vnd.apple.mpegurl") ||
+                   StringUtils::EqualsNoCase(item.GetMimeType(), "application/x-mpegURL");
+  auto provider = item.GetProperty("inputstream").asString();
+  if (provider.empty())
+    provider = item.GetProperty("inputstreamaddon").asString();
+  if (!provider.empty() && !(provider == "inputstream.adaptive" && hls))
+    return {};
+  return hls || item.GetProperty("IsPlayable").asBoolean() || item.IsVideo() ? path : std::string{};
 }
 }
 
@@ -164,6 +180,10 @@ void CGUIWindowVideoNav::FrameMove()
 
 bool CGUIWindowVideoNav::OnAction(const CAction &action)
 {
+#ifdef TARGET_ANDROID
+  if (m_previewItem && action.GetID() >= ACTION_MOVE_LEFT && action.GetID() <= ACTION_SELECT_ITEM)
+    CancelCinemaPreview();
+#endif
   if (action.GetID() == ACTION_TOGGLE_WATCHED)
   {
     CFileItemPtr pItem = m_vecItems->Get(m_viewControl.GetSelectedItem());

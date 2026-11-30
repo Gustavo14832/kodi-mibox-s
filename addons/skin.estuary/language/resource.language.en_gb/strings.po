@@ -981,3 +981,7 @@ msgstr ""
 msgctxt "#31954"
 msgid "Silent previews after 10 seconds"
 msgstr ""
+
+msgctxt "#31955"
+msgid "Back to parent folder"
+msgstr ""

@@ -811,3 +811,7 @@ msgstr "Catálogo Cinema nos complementos de vídeo"
 msgctxt "#31954"
 msgid "Silent previews after 10 seconds"
 msgstr "Prévias sem som após 10 segundos"
+
+msgctxt "#31955"
+msgid "Back to parent folder"
+msgstr "Voltar"

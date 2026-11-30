@@ -83,19 +83,19 @@
 				<param name="breadcrumbs_label" value="$VAR[BreadcrumbsVideoVar]" />
 			</include>
 			<control type="group">
-			<visible>!Control.IsVisible(59)</visible>
-			<include content="BottomBar">
-				<param name="info_visible" value="true" />
-			</include>
-			<control type="group">
-				<depth>DepthBars</depth>
-				<bottom>0</bottom>
-				<height>70</height>
-				<animation effect="fade" start="0" end="100" time="120">WindowOpen</animation>
-				<animation effect="fade" start="100" end="0" time="80">WindowClose</animation>
-				<include condition="!Skin.HasSetting(hide_mediaflags)">MediaFlags</include>
-			</control>
-			<include>CommonScrollbars</include>
+				<visible>!Control.IsVisible(59)</visible>
+				<include content="BottomBar">
+					<param name="info_visible" value="true" />
+				</include>
+				<control type="group">
+					<depth>DepthBars</depth>
+					<bottom>0</bottom>
+					<height>70</height>
+					<animation effect="fade" start="0" end="100" time="120">WindowOpen</animation>
+					<animation effect="fade" start="100" end="0" time="80">WindowClose</animation>
+					<include condition="!Skin.HasSetting(hide_mediaflags)">MediaFlags</include>
+				</control>
+				<include>CommonScrollbars</include>
 			</control>
 			<include>MediaMenuMouseOverlay</include>
 			<control type="group">
