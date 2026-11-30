@@ -158,7 +158,13 @@ xbmcplugin.endOfDirectory(h)
 
 def run_test():
     adb("shell", "am", "start", "-n", "org.xbmc.kodi/.Splash")
-    until(lambda: rpc("JSONRPC.Ping") == "pong", "Kodi ready", 150)
+    launched = time.monotonic()
+    def ready():
+        if time.monotonic() - launched > 18 and not subprocess.run(
+                ["adb", "shell", "pidof", "org.xbmc.kodi"], capture_output=True).stdout.strip():
+            raise RuntimeError("Android closed Kodi before the gallery opened")
+        return rpc("JSONRPC.Ping") == "pong"
+    until(ready, "Kodi ready", 100)
     rpc("Addons.SetAddonEnabled", addonid=ADDON, enabled=True)
     rpc("GUI.ActivateWindow", window="videos", parameters=[f"plugin://{ADDON}/", "return"])
     until(lambda: label("System.CurrentControlID") == "59", "Gallery is the default view")
@@ -207,6 +213,7 @@ if __name__ == "__main__":
             run_test()
         finally:
             screenshot("last-screen")
-            (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "3600"))
+            (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-b", "all", "-d"))
+            (OUTPUT / "exit-info.txt").write_bytes(adb("shell", "dumpsys", "activity", "exit-info", "org.xbmc.kodi"))
             subprocess.run(["adb", "pull", PROFILE + "/temp/kodi.log", str(OUTPUT / "kodi.log")])
             server.shutdown()
