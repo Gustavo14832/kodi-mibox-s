@@ -186,16 +186,21 @@ def run_test():
     assert not REQUESTS, f"Media requested before dwell: {REQUESTS}"
     assert not green_preview(screenshot("01-before-preview"))
     until(lambda: green_preview(screenshot("02-film-preview")), "Silent trailer visible", 14)
+    (OUTPUT / "audio-preview.txt").write_bytes(adb("shell", "dumpsys", "media.audio_flinger"))
     assert REQUESTS[0][0] - start >= 9.5 and "?preview" in REQUESTS[0][1], REQUESTS
     assert rpc("Player.GetActivePlayers") == []
     assert rpc("Application.GetProperties", properties=["volume", "muted"]) == audio
     rpc("Input.Right")
     until(lambda: not green_preview(screenshot("03-focus-changed")), "Trailer removed on focus change", 3)
+    until(lambda: label("ListItem.Label") == "B - Canal", "Kodi stays open on the selected channel", 4)
     until(lambda: green_preview(screenshot("04-hls-preview")), "Direct HLS preview visible", 23)
     assert any("live.m3u8" in path for _, path in REQUESTS)
     rpc("Input.Select")
     until(lambda: rpc("GUI.GetProperties", properties=["currentwindow"])["currentwindow"]["id"] == 12005,
           "OK opens the normal Kodi player", 25)
+    until(lambda: any(player["type"] == "video" for player in rpc("Player.GetActivePlayers")),
+          "Kodi owns the full-screen video session")
+    (OUTPUT / "audio-fullscreen.txt").write_bytes(adb("shell", "dumpsys", "media.audio_flinger"))
     assert rpc("Application.GetProperties", properties=["volume", "muted"]) == audio
     rpc("Player.Stop", playerid=1)
     until(lambda: label("System.CurrentControlID") == "59", "Normal playback returned to gallery", 12)
@@ -250,6 +255,7 @@ if __name__ == "__main__":
             else:
                 run_test()
         finally:
+            (OUTPUT / "media-requests.json").write_text(json.dumps(REQUESTS))
             screenshot("last-screen")
             (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-b", "all", "-d"))
             (OUTPUT / "exit-info.txt").write_bytes(adb("shell", "dumpsys", "activity", "exit-info", "org.xbmc.kodi"))
