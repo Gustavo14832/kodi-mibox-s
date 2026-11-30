@@ -10,6 +10,7 @@ on:
     paths:
       - '.github/workflows/test-preview-android.yml'
       - 'tools/android/packaging/test-preview-android.py'
+      - 'tools/android/packaging/tests/cinema/**'
 
 permissions:
   actions: read
@@ -29,6 +30,10 @@ jobs:
           - api: 25
             abi: arm64-v8a
             acceleration: 'off'
+          - api: 30
+            abi: x86_64
+            acceleration: 'on'
+            surface: true
     env:
       IMAGE: system-images;android-${{ matrix.api }};google_apis;${{ matrix.abi }}
       API_LEVEL: ${{ matrix.api }}
@@ -54,7 +59,7 @@ jobs:
           [[ "$run" =~ ^[0-9]+$ ]]
           sha=$(gh run view "$run" --json headSha --jq .headSha)
           git fetch -q --depth=1 origin "$sha"
-          git diff --exit-code "$sha" HEAD -- . ':!.github/workflows/test-preview-android.yml' ':!tools/android/packaging/test-preview-android.py' ':!tools/android/packaging/test-cinema.py'
+          git diff --exit-code "$sha" HEAD -- . ':!.github/workflows/test-preview-android.yml' ':!tools/android/packaging/test-preview-android.py' ':!tools/android/packaging/tests/cinema/' ':!tools/android/packaging/test-cinema.py'
           echo "BUILD_RUN=$run" >> "$GITHUB_ENV"
       - name: Prepare Android for ARM playback
         run: |
@@ -101,7 +106,12 @@ jobs:
           adb shell getprop ro.product.cpu.abilist
           adb install -g /tmp/cinema-apk/*.apk
           if ((API_LEVEL >= 30)); then adb shell appops set org.xbmc.kodi MANAGE_EXTERNAL_STORAGE allow; fi
-          /usr/bin/python3 tools/android/packaging/test-preview-android.py
+          if [[ "${{ matrix.surface }}" == true ]]; then
+            bash tools/android/packaging/tests/cinema/build-preview-test.sh /tmp/cinema-apk/*.apk
+            /usr/bin/python3 tools/android/packaging/test-preview-android.py --surface-only
+          else
+            /usr/bin/python3 tools/android/packaging/test-preview-android.py
+          fi
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import socket
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -101,7 +102,7 @@ class FixtureServer(SimpleHTTPRequestHandler):
         pass
 
 
-def prepare(directory):
+def prepare_media(directory):
     movie = directory / "trailer.mp4"
     subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
                     "color=c=0x14e943:s=320x180:r=24", "-f", "lavfi", "-i",
@@ -111,6 +112,9 @@ def prepare(directory):
     subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(movie), "-c", "copy",
                     "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", str(directory / "live.m3u8")],
                    check=True)
+
+
+def prepare_kodi(directory):
     addon = directory / ADDON
     addon.mkdir()
     (addon / "addon.xml").write_text(
@@ -152,7 +156,6 @@ xbmcplugin.endOfDirectory(h)
     adb("push", str(environment), "/sdcard/xbmc_env.properties")
     adb("push", str(addon), PROFILE + "/addons/")
     adb("push", str(userdata / "advancedsettings.xml"), PROFILE + "/userdata/")
-    adb("reverse", "tcp:18773", "tcp:18773")
     adb("forward", "tcp:19090", "tcp:9090")
 
 
@@ -203,17 +206,53 @@ def run_test():
     assert len(REQUESTS) == before and not green_preview(screenshot("05-no-source"))
 
 
+def test_preview_surface():
+    activity = "org.xbmc.kodi.previewqa/org.xbmc.kodi.PreviewSurfaceTest"
+    def select(source=None):
+        args = ["shell", "am", "start", "-W", "-n", activity]
+        if source is not None:
+            args += ["--es", "source", "http://127.0.0.1:18773/" + source]
+        adb(*args)
+
+    select()
+    def landscape():
+        width, height = screenshot("00-surface").size
+        return width > height
+    until(landscape, "Test activity is in landscape")
+    select("trailer.mp4")
+    until(lambda: green_preview(screenshot("01-trailer")), "Packaged player rendered the MP4 over the surface")
+    assert any(path == "/trailer.mp4" for _, path in REQUESTS)
+    select()
+    until(lambda: not green_preview(screenshot("02-stopped")), "Dismiss restored the background", 4)
+    select("live.m3u8")
+    until(lambda: green_preview(screenshot("03-live")), "Packaged player rendered the live HLS", 18)
+    assert any(path.endswith(".ts") for _, path in REQUESTS)
+    until(lambda: not green_preview(screenshot("04-expired")), "A continuous live preview expires", 25)
+    select("trailer.mp4")
+    until(lambda: green_preview(screenshot("05-reopened")), "The decoder is reusable")
+    adb("shell", "input", "keyevent", "3")
+    until(lambda: not green_preview(screenshot("06-background")), "Backgrounding removes the preview", 4)
+
+
 if __name__ == "__main__":
+    surface_only = sys.argv[1:] == ["--surface-only"]
     with tempfile.TemporaryDirectory() as tmp:
         directory = Path(tmp)
-        prepare(directory)
+        prepare_media(directory)
+        adb("reverse", "tcp:18773", "tcp:18773")
+        if not surface_only:
+            prepare_kodi(directory)
         server = ThreadingHTTPServer(("127.0.0.1", 18773), partial(FixtureServer, directory=tmp))
         threading.Thread(target=server.serve_forever, daemon=True).start()
         try:
-            run_test()
+            if surface_only:
+                test_preview_surface()
+            else:
+                run_test()
         finally:
             screenshot("last-screen")
             (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-b", "all", "-d"))
             (OUTPUT / "exit-info.txt").write_bytes(adb("shell", "dumpsys", "activity", "exit-info", "org.xbmc.kodi"))
-            subprocess.run(["adb", "pull", PROFILE + "/temp/kodi.log", str(OUTPUT / "kodi.log")])
+            if not surface_only:
+                subprocess.run(["adb", "pull", PROFILE + "/temp/kodi.log", str(OUTPUT / "kodi.log")])
             server.shutdown()
