@@ -19,6 +19,10 @@ jobs:
   playback:
     runs-on: ubuntu-24.04
     timeout-minutes: 55
+    env:
+      ANDROID_AVD_HOME: /tmp/cinema-avds
+      ANDROID_USER_HOME: /tmp/cinema-sdk-user
+      ANDROID_EMULATOR_HOME: /tmp/cinema-sdk-user
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,8 +47,13 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends ffmpeg python3-pil
           sudo chmod 666 /dev/kvm
+          mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "system-images;android-30;google_apis;x86_64" >/dev/null
-          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n cinema -k "system-images;android-30;google_apis;x86_64"
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n cinema -p "$ANDROID_AVD_HOME/cinema.avd" -k "system-images;android-30;google_apis;x86_64"
+          test -f "$ANDROID_AVD_HOME/cinema.avd/config.ini"
+          printf 'avd.ini.encoding=UTF-8\npath=%s/cinema.avd\ntarget=android-30\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/cinema.ini"
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx cinema
       - name: Wait for the verified APK
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,9 +66,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p /tmp/cinema-android-qa
+          adb start-server
           "$ANDROID_HOME/emulator/emulator" -avd cinema -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect -memory 3072 -cores 2 >/tmp/cinema-android-qa/emulator.log 2>&1 &
           trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
-          timeout 360 bash -c 'adb wait-for-device; until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          sleep 3
+          kill -0 $!
+          timeout 300 bash -c 'adb wait-for-device && until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
           adb shell wm size 720x1280
           adb shell wm density 200
           adb shell input keyevent 82
