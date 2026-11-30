@@ -1,0 +1,192 @@
+"""Run on an isolated Android emulator after installing the compiled ARM APK."""
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+import io
+import json
+from pathlib import Path
+import socket
+import subprocess
+import tempfile
+import threading
+import time
+
+from PIL import Image
+
+
+ADDON = "plugin.video.cinema.previewtest"
+PROFILE = "/sdcard/Android/data/org.xbmc.kodi/files/.kodi"
+OUTPUT = Path("/tmp/cinema-android-qa")
+REQUESTS = []
+
+
+def adb(*args):
+    return subprocess.check_output(["adb", *args])
+
+
+def rpc(method, **params):
+    body = json.dumps({"jsonrpc": "2.0", "method": method, "id": 1, "params": params})
+    with socket.create_connection(("127.0.0.1", 19090), timeout=4) as channel:
+        channel.sendall(body.encode() + b"\n")
+        buffer = b""
+        decoder = json.JSONDecoder()
+        while True:
+            block = channel.recv(65536)
+            if not block:
+                raise ConnectionError("Kodi disconnected")
+            buffer += block
+            while buffer.strip():
+                try:
+                    message, length = decoder.raw_decode(buffer.lstrip().decode())
+                except (ValueError, UnicodeDecodeError):
+                    break
+                buffer = buffer.lstrip().decode()[length:].encode()
+                if message.get("id") == 1:
+                    if "error" in message:
+                        raise RuntimeError(message["error"])
+                    return message["result"]
+
+
+def until(check, description, seconds=15):
+    end = time.monotonic() + seconds
+    last = None
+    while time.monotonic() < end:
+        try:
+            last = check()
+            if last:
+                print(description, flush=True)
+                return
+        except OSError as error:
+            last = str(error)
+        time.sleep(0.25)
+    raise RuntimeError(f"{description} timed out ({last!r})")
+
+
+def label(key):
+    return rpc("XBMC.GetInfoLabels", labels=[key])[key]
+
+
+def screenshot(name):
+    data = adb("exec-out", "screencap", "-p")
+    (OUTPUT / (name + ".png")).write_bytes(data)
+    return Image.open(io.BytesIO(data)).convert("RGB")
+
+
+def green_preview(image):
+    w, h = image.size
+    # The preview is on the right of the header, above the posters.
+    pixels = image.crop((int(w * .68), int(h * .17), int(w * .90), int(h * .36))).resize((20, 12))
+    return sum(g > 130 and g > r * 2 and g > b * 2 for r, g, b in pixels.getdata()) > 175
+
+
+class FixtureServer(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        REQUESTS.append((time.monotonic(), self.path))
+        super().do_GET()
+
+    def log_message(self, *_):
+        pass
+
+
+def prepare(directory):
+    movie = directory / "trailer.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i",
+                    "color=c=0x14e943:s=320x180:r=24", "-f", "lavfi", "-i",
+                    "sine=frequency=640", "-t", "35", "-c:v", "libx264", "-threads", "2",
+                    "-pix_fmt", "yuv420p", "-g", "24", "-c:a", "aac", "-movflags", "+faststart",
+                    str(movie)], check=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(movie), "-c", "copy",
+                    "-f", "hls", "-hls_time", "2", "-hls_list_size", "0", str(directory / "live.m3u8")],
+                   check=True)
+    addon = directory / ADDON
+    addon.mkdir()
+    (addon / "addon.xml").write_text(
+        f'<addon id="{ADDON}" version="1.0.0" name="Cinema QA" provider-name="QA">'
+        '<requires><import addon="xbmc.python" version="3.0.0"/></requires>'
+        '<extension point="xbmc.python.pluginsource" library="default.py">'
+        '<provides>video</provides></extension></addon>')
+    (addon / "default.py").write_text("""
+import sys, xbmcgui, xbmcplugin
+h = int(sys.argv[1])
+base = 'http://127.0.0.1:18773/'
+xbmcplugin.setContent(h, 'movies')
+for title, target in [('A - Filme', 'trailer.mp4?feature'), ('B - Canal', 'live.m3u8'),
+                      ('C - Pasta', None)]:
+    item = xbmcgui.ListItem(title)
+    item.getVideoInfoTag().setTitle(title)
+    item.getVideoInfoTag().setPlot('Sinopse de ' + title)
+    img = 'special://skin/extras/home-images/movie.jpg'
+    item.setArt({'fanart': img, 'poster': img})
+    if title.startswith('A'):
+        item.getVideoInfoTag().setTrailer(base + 'trailer.mp4?preview')
+    if target:
+        item.setProperty('IsPlayable', 'true')
+        item.setContentLookup(False)
+        item.setMimeType('application/vnd.apple.mpegurl' if 'm3u8' in target else 'video/mp4')
+    xbmcplugin.addDirectoryItem(h, base + target if target else sys.argv[0] + '?folder', item, not target)
+xbmcplugin.endOfDirectory(h)
+""")
+    userdata = directory / "userdata"
+    userdata.mkdir()
+    (userdata / "advancedsettings.xml").write_text(
+        '<advancedsettings><services><esenabled>true</esenabled></services></advancedsettings>')
+    adb("shell", "mkdir", "-p", PROFILE + "/addons", PROFILE + "/userdata")
+    adb("push", str(addon), PROFILE + "/addons/")
+    adb("push", str(userdata / "advancedsettings.xml"), PROFILE + "/userdata/")
+    adb("reverse", "tcp:18773", "tcp:18773")
+    adb("forward", "tcp:19090", "tcp:9090")
+
+
+def run_test():
+    adb("shell", "am", "start", "-n", "org.xbmc.kodi/.Splash")
+    until(lambda: rpc("JSONRPC.Ping") == "pong", "Kodi ready", 150)
+    rpc("Addons.SetAddonEnabled", addonid=ADDON, enabled=True)
+    rpc("GUI.ActivateWindow", window="videos", parameters=[f"plugin://{ADDON}/", "return"])
+    until(lambda: label("System.CurrentControlID") == "59", "Gallery is the default view")
+    if label("ListItem.Label") == "..":
+        rpc("Input.Right")
+    until(lambda: label("ListItem.Label") == "A - Filme", "Film focused")
+    audio = rpc("Application.GetProperties", properties=["volume", "muted"])
+    time.sleep(3)
+    rpc("Input.Right")
+    until(lambda: label("ListItem.Label") == "B - Canal", "Live item focused")
+    time.sleep(2)
+    rpc("Input.Left")
+    until(lambda: label("ListItem.Label") == "A - Filme", "Focus returned to the film")
+    start = time.monotonic()
+    time.sleep(8.5)
+    assert not REQUESTS, f"Media requested before dwell: {REQUESTS}"
+    assert not green_preview(screenshot("01-before-preview"))
+    until(lambda: green_preview(screenshot("02-film-preview")), "Silent trailer visible", 14)
+    assert REQUESTS[0][0] - start >= 9.5 and "?preview" in REQUESTS[0][1], REQUESTS
+    assert rpc("Player.GetActivePlayers") == []
+    assert rpc("Application.GetProperties", properties=["volume", "muted"]) == audio
+    rpc("Input.Right")
+    until(lambda: not green_preview(screenshot("03-focus-changed")), "Trailer removed on focus change", 3)
+    until(lambda: green_preview(screenshot("04-hls-preview")), "Direct HLS preview visible", 23)
+    assert any("live.m3u8" in path for _, path in REQUESTS)
+    rpc("Input.Select")
+    until(lambda: rpc("GUI.GetProperties", properties=["currentwindow"])["currentwindow"]["id"] == 12005,
+          "OK opens the normal Kodi player", 25)
+    assert rpc("Application.GetProperties", properties=["volume", "muted"]) == audio
+    rpc("Player.Stop", playerid=1)
+    until(lambda: label("System.CurrentControlID") == "59", "Normal playback returned to gallery", 12)
+    rpc("Input.Right")
+    until(lambda: label("ListItem.Label") == "C - Pasta", "Folder selected")
+    before = len(REQUESTS)
+    time.sleep(12)
+    assert len(REQUESTS) == before and not green_preview(screenshot("05-no-source"))
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as tmp:
+        directory = Path(tmp)
+        prepare(directory)
+        server = ThreadingHTTPServer(("127.0.0.1", 18773), partial(FixtureServer, directory=tmp))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            run_test()
+        finally:
+            screenshot("last-screen")
+            (OUTPUT / "logcat.txt").write_bytes(adb("logcat", "-d", "-t", "3600"))
+            subprocess.run(["adb", "pull", PROFILE + "/temp/kodi.log", str(OUTPUT / "kodi.log")])
+            server.shutdown()

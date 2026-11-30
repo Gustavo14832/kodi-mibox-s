@@ -1,0 +1,75 @@
+name: Android add-on preview
+on:
+  workflow_dispatch:
+    inputs:
+      build_run:
+        description: Completed Android build run
+        required: true
+  push:
+    branches: [visual/cinema-oled]
+    paths:
+      - '.github/workflows/test-preview-android.yml'
+      - 'tools/android/packaging/test-preview-android.py'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  playback:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: tools/android/packaging
+      - name: Find the APK built from this runtime and skin
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_RUN: ${{ inputs.build_run }}
+        run: |
+          set -euo pipefail
+          run="$REQUESTED_RUN"
+          if [[ -z "$run" ]]; then
+            run=$(gh run list -w build-kodi-apk.yml -b "$GITHUB_REF_NAME" -L 1 --json databaseId --jq '.[0].databaseId')
+          fi
+          [[ "$run" =~ ^[0-9]+$ ]]
+          sha=$(gh run view "$run" --json headSha --jq .headSha)
+          git fetch -q --depth=1 origin "$sha"
+          git diff --exit-code "$sha" HEAD -- . ':!.github/workflows/test-preview-android.yml' ':!tools/android/packaging/test-preview-android.py' ':!tools/android/packaging/test-cinema.py'
+          echo "BUILD_RUN=$run" >> "$GITHUB_ENV"
+      - name: Prepare Android 11 with ARM compatibility
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends ffmpeg python3-pil
+          sudo chmod 666 /dev/kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "emulator" "platform-tools" "system-images;android-30;google_apis;x86_64" >/dev/null
+          echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd -n cinema -k "system-images;android-30;google_apis;x86_64"
+      - name: Wait for the verified APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          while [[ $(gh run view "$BUILD_RUN" --json status --jq .status) != completed ]]; do sleep 35; done
+          [[ $(gh run view "$BUILD_RUN" --json conclusion --jq .conclusion) == success ]]
+          gh run download "$BUILD_RUN" --name Kodi-MiBox-S-Omega-armeabi-v7a --dir /tmp/cinema-apk
+      - name: Exercise focus, video surfaces and normal playback
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/cinema-android-qa
+          "$ANDROID_HOME/emulator/emulator" -avd cinema -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader_indirect -memory 3072 -cores 2 >/tmp/cinema-android-qa/emulator.log 2>&1 &
+          trap 'adb emu kill >/dev/null 2>&1 || true' EXIT
+          timeout 360 bash -c 'adb wait-for-device; until [[ $(adb shell getprop sys.boot_completed | tr -d "\r") == 1 ]]; do sleep 3; done'
+          adb shell wm size 720x1280
+          adb shell wm density 200
+          adb shell input keyevent 82
+          adb shell getprop ro.product.cpu.abilist
+          adb install -g /tmp/cinema-apk/*.apk
+          adb shell appops set org.xbmc.kodi MANAGE_EXTERNAL_STORAGE allow
+          /usr/bin/python3 tools/android/packaging/test-preview-android.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-Cinema-preview
+          path: /tmp/cinema-android-qa/
+          retention-days: 7
