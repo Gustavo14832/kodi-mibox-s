@@ -17,6 +17,7 @@ import android.os.Build.VERSION_CODES;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.text.TextUtils;
 import android.util.Log;
 import android.view.Choreographer;
 import android.view.View;
@@ -110,7 +111,7 @@ public class Main extends NativeActivity implements Choreographer.FrameCallback
   {
     runOnUiThread(() -> {
       if (cinemaPreview != null) cinemaPreview.stop();
-      if (!url.isEmpty() && !mPaused && !isFinishing() && hasWindowFocus()) {
+      if (!TextUtils.isEmpty(url) && !mPaused && !isFinishing() && hasWindowFocus()) {
         if (cinemaPreview == null) cinemaPreview = new CinemaPreview(this);
         cinemaPreview.show(mVideoLayout, url, x, y, width, height);
       }
