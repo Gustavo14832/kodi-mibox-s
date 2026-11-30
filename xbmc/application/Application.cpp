@@ -1809,6 +1809,21 @@ void CApplication::UnlockFrameMoveGuard()
   m_frameMoveGuard.unlock();
 };
 
+bool CApplication::WaitForAddonEvent(CEvent& event, std::chrono::milliseconds timeout)
+{
+#ifdef TARGET_ANDROID
+  if (CServiceBroker::GetAppMessenger()->IsProcessThread() && CServiceBroker::GetWinSystem())
+  {
+    // Python ListItem setters take the frame guard, then the graphics lock. While the
+    // GUI thread is waiting, let them finish and restore both locks in their original order.
+    CSingleExit graphics(CServiceBroker::GetWinSystem()->GetGfxContext());
+    CSingleExit frame(m_frameMoveGuard);
+    return event.Wait(timeout);
+  }
+#endif
+  return event.Wait(timeout);
+}
+
 void CApplication::FrameMove(bool processEvents, bool processGUI)
 {
   const auto appPlayer = GetComponent<CApplicationPlayer>();

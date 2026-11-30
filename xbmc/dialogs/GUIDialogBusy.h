@@ -26,18 +26,22 @@ public:
    \param runnable the IRunnable to run.
    \param displaytime the time in ms to wait prior to showing the busy dialog (defaults to 100ms)
    \param allowCancel whether the user can cancel the wait, defaults to true.
+   \param waitingForAddon whether the background task may need the GUI locks to return a result.
    \return true if the runnable completes, false if the user cancels early.
    */
-  static bool Wait(IRunnable *runnable, unsigned int displaytime, bool allowCancel);
+  static bool Wait(IRunnable* runnable, unsigned int displaytime, bool allowCancel,
+                   bool waitingForAddon = false);
 
   /*! \brief Wait on an event while displaying the busy dialog.
    Throws up the busy dialog after the given time.
    \param event the CEvent to wait on.
    \param displaytime the time in ms to wait prior to showing the busy dialog (defaults to 100ms)
    \param allowCancel whether the user can cancel the wait, defaults to true.
+   \param waitingForAddon whether the background task may need the GUI locks to return a result.
    \return true if the event completed, false if cancelled.
    */
-  static bool WaitOnEvent(CEvent &event, unsigned int displaytime = 100, bool allowCancel = true);
+  static bool WaitOnEvent(CEvent& event, unsigned int displaytime = 100, bool allowCancel = true,
+                          bool waitingForAddon = false);
 
 private:
   CGUIDialogBusy();

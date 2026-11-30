@@ -2210,7 +2210,8 @@ bool CGUIMediaWindow::GetDirectoryItems(CURL &url, CFileItemList &items, bool us
     bool ret = true;
     CGetDirectoryItems getItems(m_rootDir, url, items, useDir);
 
-    if (!CGUIDialogBusy::Wait(&getItems, 100, true))
+    const bool isPlugin = url.IsProtocol("plugin");
+    if (!CGUIDialogBusy::Wait(&getItems, 100, true, isPlugin))
     {
       // cancelled
       ret = false;
@@ -2222,7 +2223,7 @@ bool CGUIMediaWindow::GetDirectoryItems(CURL &url, CFileItemList &items, bool us
       {
         ret = false;
       }
-      else if (!CGUIDialogBusy::Wait(&getItems, 100, true) || !getItems.m_result)
+      else if (!CGUIDialogBusy::Wait(&getItems, 100, true, isPlugin) || !getItems.m_result)
       {
         ret = false;
       }

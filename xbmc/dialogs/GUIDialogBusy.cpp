@@ -9,6 +9,7 @@
 #include "GUIDialogBusy.h"
 
 #include "ServiceBroker.h"
+#include "application/Application.h"
 #include "guilib/GUIComponent.h"
 #include "guilib/GUIWindowManager.h"
 #include "threads/IRunnable.h"
@@ -27,13 +28,13 @@ public:
 
   ~CBusyWaiter() override { StopThread(); }
 
-  bool Wait(unsigned int displaytime, bool allowCancel)
+  bool Wait(unsigned int displaytime, bool allowCancel, bool waitingForAddon)
   {
     std::shared_ptr<CEvent> e_done(m_done);
 
     Create();
     auto start = std::chrono::steady_clock::now();
-    if (!CGUIDialogBusy::WaitOnEvent(*e_done, displaytime, allowCancel))
+    if (!CGUIDialogBusy::WaitOnEvent(*e_done, displaytime, allowCancel, waitingForAddon))
     {
       m_runnable->Cancel();
 
@@ -42,7 +43,7 @@ public:
 
       unsigned int remaining =
           (duration.count() >= displaytime) ? 0 : displaytime - duration.count();
-      CGUIDialogBusy::WaitOnEvent(*e_done, remaining, false);
+      CGUIDialogBusy::WaitOnEvent(*e_done, remaining, false, waitingForAddon);
       return false;
     }
     return true;
@@ -59,22 +60,27 @@ public:
 
 };
 
-bool CGUIDialogBusy::Wait(IRunnable *runnable, unsigned int displaytime, bool allowCancel)
+bool CGUIDialogBusy::Wait(IRunnable* runnable, unsigned int displaytime, bool allowCancel,
+                          bool waitingForAddon)
 {
   if (!runnable)
     return false;
   CBusyWaiter waiter(runnable);
-  if (!waiter.Wait(displaytime, allowCancel))
+  if (!waiter.Wait(displaytime, allowCancel, waitingForAddon))
   {
     return false;
   }
   return true;
 }
 
-bool CGUIDialogBusy::WaitOnEvent(CEvent &event, unsigned int displaytime /* = 100 */, bool allowCancel /* = true */)
+bool CGUIDialogBusy::WaitOnEvent(CEvent& event, unsigned int displaytime, bool allowCancel,
+                                 bool waitingForAddon)
 {
   bool cancelled = false;
-  if (!event.Wait(std::chrono::milliseconds(displaytime)))
+  const auto delay = std::chrono::milliseconds(displaytime);
+  const bool completed =
+      waitingForAddon ? g_application.WaitForAddonEvent(event, delay) : event.Wait(delay);
+  if (!completed)
   {
     CGUIDialogBusy* dialog = static_cast<CGUIDialogBusy*>(
         CServiceBroker::GetGUI()->GetWindowManager().GetWindow(WINDOW_DIALOG_BUSY));

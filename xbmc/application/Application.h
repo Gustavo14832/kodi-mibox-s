@@ -196,6 +196,8 @@ public:
   */
   void UnlockFrameMoveGuard();
 
+  bool WaitForAddonEvent(CEvent& event, std::chrono::milliseconds timeout);
+
 protected:
   bool OnSettingsSaving() const override;
   void PlaybackCleanup();

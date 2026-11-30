@@ -10,6 +10,7 @@
 
 #include "ServiceBroker.h"
 #include "URL.h"
+#include "application/Application.h"
 #include "dialogs/GUIDialogBusy.h"
 #include "dialogs/GUIDialogProgress.h"
 #include "guilib/GUIComponent.h"
@@ -130,7 +131,7 @@ bool CScriptRunner::WaitOnScriptResult(int scriptId,
   // keep the render loop alive
   if (CServiceBroker::GetAppMessenger()->IsProcessThread())
   {
-    if (!m_scriptDone.Wait(20ms))
+    if (!g_application.WaitForAddonEvent(m_scriptDone, 20ms))
     {
       // observe the script until it's finished while showing the busy dialog
       CRunningScriptObserver scriptObs(scriptId, m_scriptDone);
@@ -142,7 +143,7 @@ bool CScriptRunner::WaitOnScriptResult(int scriptId,
         if (!progress->WaitOnEvent(m_scriptDone))
           cancelled = true;
       }
-      else if (!CGUIDialogBusy::WaitOnEvent(m_scriptDone, 200))
+      else if (!CGUIDialogBusy::WaitOnEvent(m_scriptDone, 200, true, true))
         cancelled = true;
 
       scriptObs.Abort();
