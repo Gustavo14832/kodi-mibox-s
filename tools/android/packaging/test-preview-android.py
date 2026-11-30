@@ -14,7 +14,8 @@ from PIL import Image
 
 
 ADDON = "plugin.video.cinema.previewtest"
-PROFILE = "/sdcard/Android/data/org.xbmc.kodi/files/.kodi"
+DATA_DIR = "/sdcard/Download/cinema-qa"
+PROFILE = DATA_DIR + "/.kodi"
 OUTPUT = Path("/tmp/cinema-android-qa")
 REQUESTS = []
 
@@ -145,6 +146,10 @@ xbmcplugin.endOfDirectory(h)
     (userdata / "advancedsettings.xml").write_text(
         '<advancedsettings><services><esenabled>true</esenabled></services></advancedsettings>')
     adb("shell", "mkdir", "-p", PROFILE + "/addons", PROFILE + "/userdata")
+    # Use Kodi's supported external profile setting on the disposable emulator.
+    environment = directory / "xbmc_env.properties"
+    environment.write_text(f"xbmc.data={DATA_DIR}\n")
+    adb("push", str(environment), "/sdcard/xbmc_env.properties")
     adb("push", str(addon), PROFILE + "/addons/")
     adb("push", str(userdata / "advancedsettings.xml"), PROFILE + "/userdata/")
     adb("reverse", "tcp:18773", "tcp:18773")
